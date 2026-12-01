@@ -63,8 +63,9 @@ irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/install.ps1 | iex
 
 Установщики скачивают бинарник, проверяют sha256 (`sha256sum` или
 `shasum -a 256`) и добавляют его в `PATH`. Каталог можно переопределить через
-`RB_TUI_INSTALL_DIR`, версию — через `RB_TUI_VERSION`, репозиторий — через
-`RB_TUI_REPO`.
+`RB_TUI_INSTALL_DIR`, версию – через `RB_TUI_VERSION`, репозиторий – через
+`RB_TUI_REPO`. С `RB_TUI_SETUP=1` установщик сразу запускает `rb-tui --setup`:
+ключ и конфиги агентов готовы за одну команду.
 
 ### Вручную
 
@@ -100,6 +101,7 @@ pip install -e .
 ## Быстрый старт
 
 ```bash
+rb-tui --setup         # за один шаг: ключ + конфиги установленных агентов
 rb-tui                 # интерактивный режим
 rb-tui --report        # что в каталоге и конфиге
 rb-tui --test          # проверить порцию моделей
@@ -108,6 +110,45 @@ rb-tui --serve         # дашборд на http://127.0.0.1:9090
 rb-tui --source ide --catalog-json            # каталог из кеша iishko-ide
 rb-tui --source ide --export-agent all --export-path ./agent-configs
 ```
+
+### Настройка без ручной возни
+
+`rb-tui --setup` делает всю рутину за нового пользователя: берёт ключ,
+проверяет его запросом каталога и прописывает провайдера `reformboss` тем
+агентам, что стоят на машине. После этого сам `rb-tui` работает без
+переменных окружения.
+
+```bash
+rb-tui --setup                  # ключ спросит только если не нашёл
+rb-tui --setup --agent all      # все поддерживаемые агенты
+rb-tui --setup --dry-run        # показать план, ничего не записывать
+rb-tui --doctor                 # проверить ключ, каталог и конфиги агентов
+```
+
+Ключ берётся по порядку: `--key`, конфиг OpenCode, переменные
+`REFORMBOSS_API_KEY` / `IISHKO_API_KEY` / `REFORMBOSS_DIRECT_API_KEY`,
+ключ из прошлого `--setup`, и только потом спрашивается вручную. Ключ
+сохраняется в кеш rb-tui (`%LOCALAPPDATA%\rb-tui\key.txt` на Windows,
+`~/.config/reformboss-tui/key.txt` на остальных) с правами `0600` там, где ОС
+это позволяет.
+
+Правки не вслепую: провайдер вставляется в существующий JSON/JSONC/TOML,
+рядом появляется копия `<файл>.bak-<время>`, а результат заново разбирается
+перед записью. Если разбор не прошёл, файл остаётся нетронутым.
+
+| Агент | Что пишет `--setup` |
+|---|---|
+| OpenCode | `provider.reformboss` в глобальный конфиг; устаревшие `model` / `small_model` перевешиваются на живую модель |
+| Claude Code | `env` в `~/.claude/settings.json` |
+| Codex CLI | `~/.codex/config.toml`, создаёт или дописывает таблицы провайдера |
+| Continue | `~/.continue/config.yaml`, если файла нет, иначе фрагмент |
+| aider | `~/.aider.conf.yml`, если файла нет, иначе фрагмент |
+| Cline / Roo / Kilo / Cursor | готовый фрагмент в кеше rb-tui и короткая инструкция |
+
+> [!NOTE]
+> Шлюз OpenAI-совместимый. Claude Code ждёт Anthropic-совместимый адрес,
+> поэтому ему нужен прокси вроде `claude-code-router`; `--setup` всё равно
+> записывает значения в `~/.claude/settings.json`.
 
 ### Интерактивный режим
 
@@ -135,6 +176,16 @@ rb-tui --source ide --export-agent all --export-path ./agent-configs
 | `rb-tui --config-check` | Проверить JSONC, ключ, права, baseURL и каталог |
 | `rb-tui --config <PATH>` | Указать конфиг вручную |
 | `rb-tui --prune-backups [N]` | Удалить бэкапы старше N дней |
+
+### Настройка и диагностика
+
+| Команда | Что делает |
+|---|---|
+| `rb-tui --setup` | Ключ и конфиги агентов за один шаг (ключ спросит при необходимости) |
+| `rb-tui --key <KEY>` | Ключ для `--setup` |
+| `rb-tui --agent <TARGET\|all>` | Ограничить `--setup` выбранными агентами (можно повторять) |
+| `rb-tui --dry-run` | Показать план `--setup` без записи файлов |
+| `rb-tui --doctor` | Проверить ключ, каталог и конфиги агентов |
 
 ### Источник каталога и другие агенты
 
@@ -219,6 +270,7 @@ rb-tui --source ide --export-agent all --export-path ./agent-configs
 | `rb-tui --report-bug [FILE]` | Открыть Issue с сохранённым отчётом |
 | `rb-tui --update-check` | Проверить новую версию |
 | `rb-tui --update` | Обновить бинарник |
+| `rb-tui --uninstall` | Удалить кеш, ключ и бинарник |
 | `rb-tui --version` | Версия |
 
 ## Конфигурация
@@ -348,7 +400,34 @@ rb-tui --update
 
 Бинарник проверяет новую версию при каждом запуске (не чаще раза в час),
 сверяет sha256 и атомарно заменяет себя. На Windows замена применяется после
-выхода. Из исходников `--update` не работает — обновляйся через `pip`.
+выхода. Из исходников `--update` не работает – обновляйся через `pip`.
+
+## Удаление
+
+```powershell
+rb-tui --uninstall              # спросит один раз перед удалением
+rb-tui --uninstall --dry-run    # показать, что будет удалено
+rb-tui --uninstall --yes        # без вопросов (установщики вызывают так)
+irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/uninstall.ps1 | iex
+```
+
+```bash
+rb-tui --uninstall --yes
+curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-tui/main/uninstall.sh | sh
+```
+
+`--uninstall` удаляет только своё: кеш (метрики, сохранённый ключ, состояние
+каталога, паузы проб, фрагменты агентов) и, если запущен бинарник, сам бинарник
+вместе со строкой в PATH. Конфиги других агентов не трогаются. Два исключения:
+
+| Флаг | Что делает |
+|---|---|
+| `--keep-cache` | Оставить метрики и сохранённый ключ |
+| `--restore-config` | Вернуть конфиг OpenCode из самого свежего `.bak-*` перед `--setup` |
+
+Бэкапы конфигов (`opencode.json.bak-*`) автоматически не удаляются. Если
+бинарник не смог удалить себя (например, его переносили), скрипт печатает путь,
+чтобы удалить вручную.
 
 ## Разработка
 

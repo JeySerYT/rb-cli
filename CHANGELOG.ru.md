@@ -19,6 +19,20 @@
   (OpenCode, Claude Code, Codex CLI, Cursor, Cline, Roo, Kilo, Continue, aider),
   `--export-path`, `--export-model`, `--api-key`, `--list-agents`.
 - В отчёте видно источник каталога, путь к кешу iishko-ide и его возраст.
+- Настройка за один шаг: `rb-tui --setup` находит или спрашивает ключ, проверяет
+  его запросом каталога, сохраняет в кеш rb-tui и прописывает провайдера
+  `reformboss` тем агентам, что стоят на машине (`--agent`, `--key`,
+  `--base-url`, `--dry-run`). Существующие конфиги правятся на месте с копией
+  `.bak-<время>` и повторным разбором перед записью; устаревшие `model` и
+  `small_model` перевешиваются на живую модель.
+- `rb-tui --doctor` показывает источник ключа, размер каталога, число моделей у
+  провайдера, пропавшие модели, мёртвые ссылки `model` / `small_model` и
+  состояние настройки каждого агента.
+- `rb-tui --uninstall` удаляет кеш, сохранённый ключ и бинарник вместе со
+  строкой в PATH (`--keep-cache`, `--restore-config`, `--yes`, `--dry-run`),
+  плюс `uninstall.ps1` и `uninstall.sh`.
+- `install.ps1` и `install.sh` умеют запускать `--setup` сразу после установки
+  (`RB_TUI_SETUP=1`).
 
 ### Changed
 

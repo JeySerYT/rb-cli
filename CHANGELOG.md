@@ -19,6 +19,19 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   Code, Codex CLI, Cursor, Cline, Roo, Kilo, Continue, aider), `--export-path`,
   `--export-model`, `--api-key`, `--list-agents`.
 - The report shows the catalog source, the iishko-ide cache path, and its age.
+- One-step setup: `rb-tui --setup` finds or asks for the key, verifies it against
+  the gateway, saves it to the rb-tui cache, and writes the `reformboss` provider
+  into the agents installed on the machine (`--agent`, `--key`, `--base-url`,
+  `--dry-run`). Existing configs are edited in place with a `.bak-<timestamp>`
+  backup and re-parsed before saving; stale `model` and `small_model` are
+  repointed to a live model.
+- `rb-tui --doctor` reports the key source, catalog size, provider model count,
+  stale models, dead `model`/`small_model` references, and per-agent setup state.
+- `rb-tui --uninstall` removes the cache, the saved key, and the binary with its
+  PATH entry (`--keep-cache`, `--restore-config`, `--yes`, `--dry-run`), plus
+  `uninstall.ps1` and `uninstall.sh`.
+- `install.ps1` and `install.sh` can run `--setup` right after install
+  (`RB_TUI_SETUP=1`).
 
 ### Changed
 
