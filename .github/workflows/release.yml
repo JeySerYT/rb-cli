@@ -29,6 +29,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # macOS вынесен в release-macos.yml. Hosted-раннеры macOS иногда вообще
+      # не выдают машину, и джоба отменяется через 15 минут без единого шага
+      # (actions/runner#4833). Релиз не должен из-за этого ждать: Windows и
+      # Linux публикуются сразу, macOS-ассеты добавляются отдельным workflow.
       matrix:
         include:
           - os: ubuntu-22.04
@@ -36,12 +40,6 @@ jobs:
             python_setup: system
           - os: ubuntu-24.04-arm
             asset: linux-arm64
-            python_setup: actions
-          - os: macos-15
-            asset: darwin-arm64
-            python_setup: actions
-          - os: macos-15-intel
-            asset: darwin-x86_64
             python_setup: actions
           - os: windows-latest
             asset: windows-x86_64

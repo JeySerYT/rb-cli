@@ -1,0 +1,111 @@
+name: release-macos
+
+# macOS собирается отдельно от основного релиза. Причина: hosted-раннеры macOS
+# периодически не выделяют машину, и джоба отменяется через 15 минут с
+# runner_id: 0 и пустым списком шагов (actions/runner#4833). Тогда релиз
+# Windows/Linux уже опубликован, а macOS-ассеты можно докинуть повтором этого
+# workflow. Ручной запуск: Actions -> release-macos -> Run workflow, указать тег.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег, к которому добавить macOS-ассеты (например v0.7.0-beta.1)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  GH_REPO: ${{ github.repository }}
+
+concurrency:
+  group: release-macos-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            asset: darwin-arm64
+          - os: macos-15-intel
+            asset: darwin-x86_64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: install pyinstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: build
+        run: pyinstaller --clean --noconfirm packaging/rb-tui.spec
+
+      - name: smoke
+        shell: bash
+        run: |
+          ./dist/rb-tui --version
+          ./dist/rb-tui --diag > /dev/null
+
+      - name: package
+        shell: bash
+        run: |
+          mkdir -p out
+          asset="rb-tui-${{ matrix.asset }}.tar.gz"
+          tar -czf "out/$asset" -C dist rb-tui
+          if command -v sha256sum >/dev/null 2>&1; then
+            sum="sha256sum"
+          else
+            sum="shasum -a 256"
+          fi
+          (cd out && $sum "$asset" > "$asset.sha256")
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: out/*
+
+  publish:
+    name: add macOS assets to release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+
+      # Основной workflow создаёт релиз параллельно. Ждём его до 10 минут,
+      # чтобы не гоняться за уже существующим тегом.
+      - name: wait for the release to exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 20); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "release $TAG is there"
+              exit 0
+            fi
+            echo "waiting for release $TAG ($attempt/20)"
+            sleep 30
+          done
+          echo "release $TAG did not appear" >&2
+          exit 1
+
+      - name: upload macOS assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" out/* --clobber
