@@ -5,6 +5,9 @@ name: release-macos
 # runner_id: 0 и пустым списком шагов (actions/runner#4833). Тогда релиз
 # Windows/Linux уже опубликован, а macOS-ассеты можно докинуть повтором этого
 # workflow. Ручной запуск: Actions -> release-macos -> Run workflow, указать тег.
+#
+# Каждая арка публикует свой архив сама, а не через общий publish-джоб:
+# отменённая darwin-arm64 не должна утаскивать за собой готовый darwin-x86_64.
 
 on:
   push:
@@ -23,7 +26,7 @@ env:
   GH_REPO: ${{ github.repository }}
 
 concurrency:
-  group: release-macos-${{ github.event.inputs.tag || github.ref }}
+  group: release-macos-${{ github.event.inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -73,21 +76,6 @@ jobs:
           fi
           (cd out && $sum "$asset" > "$asset.sha256")
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.asset }}
-          path: out/*
-
-  publish:
-    name: add macOS assets to release
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: out
-          merge-multiple: true
-
       # Основной workflow создаёт релиз параллельно. Ждём его до 10 минут,
       # чтобы не гоняться за уже существующим тегом.
       - name: wait for the release to exist
@@ -105,7 +93,7 @@ jobs:
           echo "release $TAG did not appear" >&2
           exit 1
 
-      - name: upload macOS assets
+      - name: upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" out/* --clobber

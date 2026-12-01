@@ -152,20 +152,28 @@ jobs:
           path: out
           merge-multiple: true
 
-      - name: create release
+      - name: publish assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag="${GITHUB_REF_NAME}"
+          # Повторный запуск (re-run, workflow_dispatch) не должен падать на
+          # уже созданном релизе: доливаем ассеты в него.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "релиз $tag уже есть, доливаю ассеты"
+            gh release upload "$tag" out/* --clobber
+            exit 0
+          fi
           # Беты не должны становиться "latest": помечаем их pre-release.
-          case "${GITHUB_REF_NAME}" in
+          case "$tag" in
             *-*) prerelease="--prerelease" ;;
             *)   prerelease="" ;;
           esac
-          if python scripts/release_notes.py "${GITHUB_REF_NAME}" > "$RUNNER_TEMP/notes.md"; then
-            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" \
+          if python scripts/release_notes.py "$tag" > "$RUNNER_TEMP/notes.md"; then
+            gh release create "$tag" --title "$tag" \
               --notes-file "$RUNNER_TEMP/notes.md" $prerelease out/*
           else
-            echo "в CHANGELOG.md нет секции для ${GITHUB_REF_NAME}, беру автозаметки"
-            gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" \
+            echo "в CHANGELOG.md нет секции для $tag, беру автозаметки"
+            gh release create "$tag" --title "$tag" \
               --generate-notes $prerelease out/*
           fi
