@@ -23,13 +23,31 @@ jobs:
             python-version: "3.14"
           - os: windows-latest
             python-version: "3.12"
-          - os: macos-latest
-            python-version: "3.12"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
+      - name: compile
+        run: python -m compileall -q rb_tui
+      - name: run tests
+        run: python -m unittest discover -s tests -v
+      - name: cli smoke
+        run: |
+          python -m rb_tui --version
+          python -m rb_tui --diag
+
+  test-macos:
+    # Hosted-раннеры macOS периодически не выделяются, и джоба отменяется
+    # через 15 минут без единого шага (actions/runner#4833). На PR это лишь
+    # вешает очередь и портит статус, поэтому macOS проверяем после мержа.
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - name: compile
         run: python -m compileall -q rb_tui
       - name: run tests
