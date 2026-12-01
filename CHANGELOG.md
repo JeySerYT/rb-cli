@@ -5,6 +5,18 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## Unreleased
 
+### Added
+
+- `install.sh` falls back to the Intel macOS build under Rosetta when the Apple
+  Silicon archive is missing from the release, and says so.
+
+### Changed
+
+- Windows and Linux now publish without waiting for macOS. macOS builds in
+  `release-macos.yml` and appends its archives to the finished release, and
+  `release-macos-backfill.yml` retries every 6 hours while a macOS archive is
+  missing. macOS tests run on `main` instead of gating every pull request.
+
 ## [0.7.0-beta.1] - 2026-12-02
 
 ### Added

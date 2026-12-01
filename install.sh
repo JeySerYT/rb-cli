@@ -66,9 +66,32 @@ else
     base="https://github.com/${REPO}/releases/download/v${VERSION}"
 fi
 
+# Сборку под Apple Silicon может не быть в релизе: hosted-раннеры macOS иногда
+# не выделяют машину, и arm64-архив не публикуется (см. release-macos.yml).
+# Тогда ставим x86_64 и запускаем его через Rosetta.
+candidates="$asset"
+if [ "$os" = "darwin" ] && [ "$arch" = "arm64" ]; then
+    candidates="$asset rb-tui-darwin-x86_64.tar.gz"
+fi
+
 say "==> скачиваю $asset"
-download "$tmp/$asset" "$base/$asset" \
-    || die "не удалось скачать $base/$asset (для этой платформы может не быть сборки)"
+chosen=""
+for candidate in $candidates; do
+    if [ "$candidate" != "$asset" ]; then
+        say "    $asset в этом релизе нет, пробую $candidate"
+    fi
+    if download "$tmp/$candidate" "$base/$candidate" 2>/dev/null; then
+        chosen="$candidate"
+        break
+    fi
+done
+[ -n "$chosen" ] || die "не удалось скачать $base/$asset (для этой платформы может не быть сборки; на macOS сборку иногда публикуют позже - повтори или возьми другую версию)"
+if [ "$chosen" != "$asset" ]; then
+    say "==> ставлю $chosen: сборки под arm64 в релизе нет"
+    say "    x86_64-бинарник работает через Rosetta"
+    say "    если Rosetta не установлена: softwareupdate --install-rosetta"
+    asset="$chosen"
+fi
 
 # sha256sum есть в Linux и в coreutils на macOS, shasum -a 256 — всегда в macOS.
 check_sha256() {

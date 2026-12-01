@@ -83,6 +83,12 @@ Download the archive for your system from the
 Windows on ARM64 uses `windows-x86_64.zip` via x64 emulation.
 Extract it and place `rb-tui` (or `rb-tui.exe`) in a directory on `PATH`.
 
+macOS archives can appear a little later than the Linux and Windows ones: the
+hosted macOS runner is sometimes not assigned for a while. If the Apple Silicon
+archive is missing from a release, `install.sh` falls back to the Intel build,
+which runs under Rosetta (`softwareupdate --install-rosetta` if it is not
+installed yet).
+
 ### From source
 
 ```bash
