@@ -11,13 +11,42 @@ from rb_tui.metrics import (
 )
 
 
-def render_report(cfg_models, live, new, gone, key_ok, base, prev_date, appeared, disappeared):
+def _age_text(seconds):
+    if seconds is None:
+        return ""
+    if seconds < 90:
+        return f"{seconds} с назад"
+    if seconds < 5400:
+        return f"{seconds // 60} мин назад"
+    if seconds < 172800:
+        return f"{seconds // 3600} ч назад"
+    return f"{seconds // 86400} дн назад"
+
+
+def render_report(cfg_models, live, new, gone, key_ok, base, prev_date,
+                  appeared, disappeared, source_meta=None):
     print()
     print(dim("╭" + "─" * 54 + "╮"))
     print(dim("│") + bold("  REFORMBOSS · сверка каталога и конфига") + " " * 13 + dim("│"))
     print(dim("╰" + "─" * 54 + "╯"))
     print(f"  {dim('каталог:')} {len(live):>3} моделей   {dim('конфиг:')} {len(cfg_models):>3} моделей")
-    print(f"  {dim('api:')} {base}   {dim('ключ:')} {'ok' if key_ok else r('НЕ НАЙДЕН')}")
+    if key_ok:
+        key_text = "ok"
+    elif source_meta and source_meta.get("source") == "ide":
+        key_text = "не нужен (IDE-кеш)"
+    else:
+        key_text = r("НЕ НАЙДЕН")
+    print(f"  {dim('api:')} {base}   {dim('ключ:')} {key_text}")
+    if source_meta:
+        source = source_meta.get("source", "?")
+        path = source_meta.get("path")
+        age = _age_text(source_meta.get("age_seconds"))
+        detail = f"  {dim('источник:')} {source}"
+        if path:
+            detail += f" {dim(path)}"
+        if age:
+            detail += f"  {dim('(' + age + ')')}"
+        print(detail)
     print()
     if prev_date is None:
         print(dim("  первая проверка: база для отслеживания изменений создана"))
@@ -47,10 +76,10 @@ def render_report(cfg_models, live, new, gone, key_ok, base, prev_date, appeared
 
 
 def render_home(cfg_models, live, new, gone, metrics, prev_date, appeared,
-                disappeared, base, version):
+                disappeared, base, version, source_meta=None):
     """Главный экран интерактивного режима: отчёт + строка состояния."""
     render_report(cfg_models, live, new, gone, True, base, prev_date,
-                  appeared, disappeared)
+                  appeared, disappeared, source_meta=source_meta)
     models = list(metrics)
     stable_n = sum(1 for m in models if model_status(metrics, m) == "stable")
     unstable_n = sum(1 for m in models if model_status(metrics, m) == "unstable")

@@ -1,17 +1,18 @@
 """CLI-диспетчер: разбор аргументов и маршрутизация команд."""
 
 import argparse
+import json
 import os
 import sys
 
 from rb_tui import __version__
-from rb_tui import console, crash, guard, interactive, paths, utils
+from rb_tui import agents, catalog, console, crash, guard, interactive, paths, utils
 from rb_tui import commands
 from rb_tui.alerts import (
     build_webhook_payload, notify_anomalies, notify_hint, notify_new_models,
     notify_stable_to_dead, send_webhook, test_notify, webhook_format,
 )
-from rb_tui.api import api_key, fetch_catalog
+from rb_tui.api import api_key
 from rb_tui.config import config_check, diff_with_last_backup, load_config
 from rb_tui.dashboard import serve
 from rb_tui.export import export_csv, export_html, export_json
@@ -116,12 +117,37 @@ def _build_parser():
                         help="Проверить, есть ли новая версия")
     parser.add_argument("--config", type=str, default=None, metavar="PATH",
                         help="Путь к opencode.json/jsonc (иначе ищется по ОС)")
+    parser.add_argument("--source", choices=("auto", "api", "ide"), default="auto",
+                        help="Откуда брать каталог: auto (IDE-кеш, иначе API), "
+                             "ide (только локальный кеш ИИШКО IDE), api")
+    parser.add_argument("--ide-cache", type=str, default=None, metavar="PATH",
+                        help="Путь к models-cache.json ИИШКО IDE или к JSON-выгрузке API")
+    parser.add_argument("--catalog-json", nargs="?", const="", type=str, default=None,
+                        metavar="PATH",
+                        help="Выгрузить каталог с метаданными в JSON (без пути - в stdout)")
+    parser.add_argument("--list-agents", action="store_true",
+                        help="Показать агентов, для которых есть экспорт конфига")
+    parser.add_argument("--export-agent", type=str, default=None, metavar="TARGET",
+                        choices=tuple(agents.targets()) + ("all",),
+                        help="Собрать фрагмент конфига для агента (all - для всех)")
+    parser.add_argument("--export-path", type=str, default=None, metavar="PATH",
+                        help="Куда записать фрагмент (без пути - в stdout)")
+    parser.add_argument("--export-model", type=str, default=None, metavar="MODEL",
+                        help="Основная модель для экспорта (по умолч. первая в каталоге)")
+    parser.add_argument("--api-key", type=str, default=None, metavar="KEY",
+                        help="Ключ для фрагмента конфига (по умолч. плейсхолдер)")
     parser.add_argument("--diag", action="store_true",
                         help="Показать диагностику для отчёта об ошибке")
     parser.add_argument("--report-bug", nargs="?", const="", type=str, default=None,
                         metavar="FILE",
                         help="Открыть Issue с сохранённым отчётом о падении")
     return parser
+
+
+def _require_key(key):
+    """Пробы и бенчмарки ходят в API: без ключа их не запустить."""
+    if not key:
+        fail("  apiKey не найден: пробы и бенчмарки обращаются к API")
 
 
 def _run_probe_command(count, models, handler, *handler_args):
@@ -134,6 +160,28 @@ def _run_probe_command(count, models, handler, *handler_args):
         commands.handle_throttle(e)
     else:
         guard.commit(count, models)
+
+
+def _base_and_key(settings):
+    """baseURL и ключ: конфиг → переменные окружения → дефолт."""
+    base = (
+        settings.get("baseURL")
+        or os.environ.get("REFORMBOSS_API_BASE_URL")
+        or "https://api.reformboss.com/v1"
+    )
+    key = api_key(settings) or (os.environ.get("REFORMBOSS_API_KEY") or "").strip() or None
+    return base, key
+
+
+def _optional_config():
+    """Настройки OpenCode, если конфиг есть; иначе пустые (для офлайн-экспорта)."""
+    if not os.path.isfile(utils.get_config()):
+        return {}, []
+    try:
+        _raw, settings, cfg_models = load_config()
+        return settings, cfg_models
+    except Exception:
+        return {}, []
 
 
 def main():
@@ -207,6 +255,56 @@ def main():
               else r(f"  не удалось: {notify_hint()}"))
         return
 
+    if args.list_agents:
+        for name in agents.targets():
+            print(f"  {name:<10} {agents.label(name)}")
+        return
+
+    # ── офлайн-экспорт каталога: конфиг OpenCode не обязателен ──
+    if args.catalog_json is not None or args.export_agent:
+        settings, _cfg_models = _optional_config()
+        base, key = _base_and_key(settings)
+        live, _owned, err, source_meta, details = catalog.fetch(
+            args.source, base, key, args.ide_cache,
+        )
+        if live is None:
+            fail(f"  каталог недоступен: {err}")
+
+        if args.catalog_json is not None:
+            payload = {
+                "source": (source_meta or {}).get("source"),
+                "path": (source_meta or {}).get("path"),
+                "fetched_at": (source_meta or {}).get("fetched_at"),
+                "count": len(live),
+                "models": details,
+            }
+            text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
+            if args.catalog_json:
+                agents.write_output(text, args.catalog_json)
+                print(f"  экспорт: {args.catalog_json}")
+            else:
+                print(text, end="")
+            return
+
+        try:
+            if args.export_agent == "all":
+                rendered = agents.render_all(
+                    details, base, args.api_key, args.export_model,
+                )
+                out = agents.write_many(rendered, args.export_path)
+            else:
+                text = agents.render(
+                    args.export_agent, details, base, args.api_key, args.export_model,
+                )
+                out = agents.write_output(text, args.export_path)
+        except ValueError as e:
+            fail(f"  {e}")
+        if args.export_path:
+            print(f"  экспорт: {out}")
+        else:
+            print(out, end="" if out.endswith("\n") else "\n")
+        return
+
     config_path = utils.get_config()
     if not os.path.isfile(config_path):
         print(r(f"конфиг не найден: {config_path}"))
@@ -231,10 +329,7 @@ def main():
         else:
             fail(f"не смог разобрать конфиг: {e} ({msg})")
 
-    key = api_key(settings)
-    base = settings.get("baseURL", "https://api.reformboss.com/v1")
-    if not key:
-        fail("apiKey не найден.")
+    base, key = _base_and_key(settings)
 
     # ── команды, которым не нужен каталог ──
     if args.diff:
@@ -308,7 +403,9 @@ def main():
 
     if args.filter:
         metrics = load_metrics()
-        live, _, err = fetch_catalog(base, key)
+        live, _owned, err, _meta, _details = catalog.fetch(
+            args.source, base, key, args.ide_cache,
+        )
         if live is None:
             print(r(f"каталог недоступен: {err}"))
             return
@@ -316,15 +413,18 @@ def main():
         return
 
     if args.bench:
+        _require_key(key)
         _run_probe_command(3, [args.bench], commands.cmd_bench, base, key, args.bench)
         return
 
     if args.compare:
+        _require_key(key)
         _run_probe_command(6, args.compare, commands.cmd_compare,
                            base, key, args.compare[0], args.compare[1])
         return
 
     if args.speed:
+        _require_key(key)
         _run_probe_command(1, [args.speed], commands.cmd_speed, base, key, args.speed)
         return
 
@@ -336,14 +436,20 @@ def main():
         return
 
     if args.watch:
+        _require_key(key)
         commands.cmd_watch(
             base, key, interval=args.watch_interval,
             runs=args.watch_runs, budget=args.probe_budget,
+            catalog_fetch=lambda: catalog.fetch(
+                args.source, base, key, args.ide_cache,
+            ),
         )
         return
 
     # ── каталог ──
-    live, owned, err = fetch_catalog(base, key)
+    live, owned, err, source_meta, details = catalog.fetch(
+        args.source, base, key, args.ide_cache,
+    )
     if live is None:
         fail(f"каталог недоступен: {err}")
 
@@ -360,6 +466,7 @@ def main():
 
     # ── --probe-model ──
     if args.probe_model:
+        _require_key(key)
         mid = args.probe_model
         line = guard.cooldown_status_line()
         if line:
@@ -389,6 +496,7 @@ def main():
 
     # ── --sync ──
     if args.sync:
+        _require_key(key)
         auto_sync(new, gone, live)
         results, _throttled = commands.run_probe_cycle(
             base, key, live, budget=args.probe_budget, progress=True)
@@ -411,9 +519,10 @@ def main():
 
     # ── --report / --test / неинтерактивный запуск ──
     if args.report or args.test or not utils.INTERACTIVE:
-        render_report(cfg_models, live, new, gone, True, base,
-                      prev_date, appeared, disappeared)
+        render_report(cfg_models, live, new, gone, bool(key), base,
+                      prev_date, appeared, disappeared, source_meta=source_meta)
         if args.test:
+            _require_key(key)
             results, _throttled = commands.run_probe_cycle(
                 base, key, live, budget=args.probe_budget)
             if results:
@@ -425,7 +534,7 @@ def main():
     interactive.run(
         base=base, key=key, live=live, new=new, gone=gone, prev_date=prev_date,
         appeared=appeared, disappeared=disappeared, cfg_models=cfg_models,
-        probe_budget=args.probe_budget,
+        probe_budget=args.probe_budget, source_meta=source_meta,
     )
 
 

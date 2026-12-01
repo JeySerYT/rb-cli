@@ -33,6 +33,10 @@ on Linux, macOS, and Windows — no Python needed.
 ## Features
 
 - Reconcile the catalog with the config and safely edit `providers.reformboss.models`.
+- Read the catalog from the local iishko-ide cache - no API key or network needed,
+  and no catalog requests that the gateway may treat as probing.
+- Export the catalog as ready-to-paste config fragments for OpenCode, Claude Code,
+  Codex CLI, Cursor, Cline, Roo Code, Kilo Code, Continue, and aider.
 - Checks with a budget, rotation, and cooldown — no mass API polling.
 - TTFT, TTS, TPS, success rate, health score, and history in JSONL.
 - Anomalies: latency spikes, TPS drops, and `system_fingerprint` changes.
@@ -101,6 +105,8 @@ rb-tui --report        # what's in the catalog and config
 rb-tui --test          # check a batch of models
 rb-tui --top 10        # top by TTFT
 rb-tui --serve         # dashboard at http://127.0.0.1:9090
+rb-tui --source ide --catalog-json            # catalog from the iishko-ide cache
+rb-tui --source ide --export-agent all --export-path ./agent-configs
 ```
 
 ### Interactive mode
@@ -129,6 +135,32 @@ Full list: `rb-tui --help`.
 | `rb-tui --config-check` | Check JSONC, key, permissions, baseURL, and catalog |
 | `rb-tui --config <PATH>` | Specify the config manually |
 | `rb-tui --prune-backups [N]` | Delete backups older than N days |
+
+### Catalog sources and other agents
+
+| Command | What it does |
+|---|---|
+| `rb-tui --source auto\|api\|ide` | Catalog source: `auto` (IDE cache first, then API), `ide`, `api` (default `auto`) |
+| `rb-tui --ide-cache <PATH>` | `models-cache.json` of iishko-ide (or a saved `GET /v1/models` dump) |
+| `rb-tui --catalog-json [PATH]` | Catalog with metadata as JSON (stdout without a path) |
+| `rb-tui --list-agents` | Export targets and their destinations |
+| `rb-tui --export-agent <TARGET\|all>` | Config fragment for one agent or all of them |
+| `rb-tui --export-path <PATH>` | Where to write the fragment (stdout without a path; for `all` a directory) |
+| `rb-tui --export-model <MODEL>` | Primary model for the fragment (default: first in the catalog) |
+| `rb-tui --api-key <KEY>` | Key to embed in the fragment (default: `${REFORMBOSS_API_KEY}` placeholder) |
+
+Export targets:
+
+| Target | Destination |
+|---|---|
+| `opencode` | `providers.reformboss` block of `opencode.json` / `opencode.jsonc` |
+| `claude` | `env` block of `~/.claude/settings.json` |
+| `codex` | `~/.codex/config.toml` |
+| `continue` | `models` list of `~/.continue/config.yaml` |
+| `cline` / `roo` / `kilo` | "OpenAI Compatible" profile values (settings live in VS Code storage, so copy the fields) |
+| `cursor` | Values for Cursor → Settings → Models (Cursor has no config file) |
+| `aider` | `.aider.conf.yml` |
+| `openai` | Reference JSON for any other OpenAI-compatible agent |
 
 ### Checks and metrics
 
@@ -203,11 +235,59 @@ The directory is checked for `opencode.jsonc` and `opencode.json` (`.jsonc` take
 If `reformboss` is present only in the other file in the list, that one wins.
 Override: `--config <path>`, `RB_TUI_CONFIG`, or `OPENCODE_CONFIG_DIR`.
 
+### Catalog without the API
+
+iishko-ide stores the last successful gateway catalog locally. rb-tui can read
+that cache instead of calling `GET /v1/models`, so browsing and exporting the
+catalog needs neither an API key nor network access:
+
+```bash
+rb-tui --source ide --report
+rb-tui --source ide --catalog-json catalog.json
+```
+
+| OS | Default cache |
+|---|---|
+| Windows | `%USERPROFILE%\.iishko-ide\userdata\iishko\models-cache.json` |
+| Linux / macOS | `~/.iishko-ide/userdata/iishko/models-cache.json` |
+
+The base directory is `$IISHKO_HOME` when set; the IDE uses the `dev` profile
+directory instead of `userdata` when it runs against a dev server, and rb-tui
+picks the newest of the two. Override the file with `--ide-cache <PATH>` or
+`RB_TUI_IDE_CACHE`.
+
+The cache holds only the model list; it is read-only for rb-tui. Device tokens,
+`device.json`, and `account.json` are never opened, and no credentials are copied
+or extracted - the gateway restrictions stay intact. The report shows the cache
+path and its age; if the list looks stale, open iishko-ide once to refresh it.
+If the cache is missing, `--source auto` falls back to the API when a key is
+available, while `--source ide` fails with the list of paths it checked.
+
+### Exporting the catalog to other agents
+
+```bash
+rb-tui --source ide --export-agent opencode
+rb-tui --source ide --export-agent codex --export-model deepseek-v4.1-flash
+rb-tui --source ide --export-agent all --export-path ./agent-configs
+```
+
+`--export-agent all --export-path <DIR>` writes one `reformboss.<target>.<ext>`
+file per agent. Without `--export-path` the fragment goes to stdout, so it can be
+piped or reviewed first. rb-tui never edits another agent's config in place:
+Cline/Roo/Kilo keep their state in VS Code storage, Cursor has no config file,
+and the remaining configs are better reviewed before merging.
+
+Codex reads the key from `REFORMBOSS_API_KEY`; other fragments keep the
+`${REFORMBOSS_API_KEY}` placeholder unless `--api-key` is passed.
 ### Environment variables
 
 | Variable | Meaning |
 |---|---|
 | `RB_TUI_CONFIG` | Path to the OpenCode config |
+| `RB_TUI_IDE_CACHE` | Path to the iishko-ide `models-cache.json` or a saved catalog dump |
+| `IISHKO_HOME` | iishko-ide data directory (default `~/.iishko-ide`) |
+| `REFORMBOSS_API_KEY` | API key if the config uses `{env:REFORMBOSS_API_KEY}` or if no config is present |
+| `REFORMBOSS_API_BASE_URL` | API base URL override |
 | `RB_TUI_REPO` | Update repository, defaults to `JeySerYT/rb-tui` |
 | `RB_TUI_UPDATE_TTL` | Update check interval, seconds (`0` — every run) |
 | `RB_TUI_NO_UPDATE_CHECK` | `1` — don't check for updates |
