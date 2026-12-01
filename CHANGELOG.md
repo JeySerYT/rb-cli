@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## Unreleased
 
+## [0.7.0-beta.1] - 2026-12-02
+
 ### Added
 
 - Groups and new items in the interactive menu: metrics overview, anomalies,
