@@ -77,6 +77,9 @@ class ExportCommandTest(unittest.TestCase):
         for patch in self.patches:
             patch.start()
             self.addCleanup(patch.stop)
+        self.env = mock.patch.dict(os.environ, {"RB_TUI_NO_PAUSE": "1"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
 
     def run_cli(self, *argv):
         out = io.StringIO()
