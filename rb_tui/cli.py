@@ -136,6 +136,28 @@ def _build_parser():
                         help="Основная модель для экспорта (по умолч. первая в каталоге)")
     parser.add_argument("--api-key", type=str, default=None, metavar="KEY",
                         help="Ключ для фрагмента конфига (по умолч. плейсхолдер)")
+    parser.add_argument("--setup", action="store_true",
+                        help="Настроить за один шаг: ключ + конфиги агентов")
+    parser.add_argument("--key", type=str, default=None, metavar="KEY",
+                        help="API-ключ для --setup (иначе: env, сохранённый, вручную)")
+    parser.add_argument("--base-url", type=str, default=None, metavar="URL",
+                        help="Base URL шлюза для --setup (по умолч. https://api.reformboss.com/v1)")
+    parser.add_argument("--agent", action="append", default=None, metavar="TARGET",
+                        dest="agents",
+                        choices=tuple(agents.targets()) + ("all",),
+                        help="Для --setup: настроить только эти агенты (можно несколько)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Для --setup: показать план без записи в файлы")
+    parser.add_argument("--doctor", action="store_true",
+                        help="Проверить ключ, каталог и конфиги агентов")
+    parser.add_argument("--uninstall", action="store_true",
+                        help="Удалить rb-tui: кеш, ключ и (если можно) бинарник")
+    parser.add_argument("--restore-config", action="store_true",
+                        help="С --uninstall: вернуть конфиг OpenCode из бэкапа")
+    parser.add_argument("--keep-cache", action="store_true",
+                        help="С --uninstall: не трогать метрики и ключ")
+    parser.add_argument("--yes", action="store_true",
+                        help="С --uninstall: не спрашивать подтверждение")
     parser.add_argument("--diag", action="store_true",
                         help="Показать диагностику для отчёта об ошибке")
     parser.add_argument("--report-bug", nargs="?", const="", type=str, default=None,
@@ -163,14 +185,18 @@ def _run_probe_command(count, models, handler, *handler_args):
 
 
 def _base_and_key(settings):
-    """baseURL и ключ: конфиг → переменные окружения → дефолт."""
+    """baseURL и ключ: конфиг → переменные окружения → сохранённый ключ."""
     base = (
         settings.get("baseURL")
         or os.environ.get("REFORMBOSS_API_BASE_URL")
         or "https://api.reformboss.com/v1"
     )
-    key = api_key(settings) or (os.environ.get("REFORMBOSS_API_KEY") or "").strip() or None
-    return base, key
+    key = (
+        api_key(settings)
+        or (os.environ.get("REFORMBOSS_API_KEY") or "").strip()
+        or utils.load_stored_key()
+    )
+    return base.rstrip("/"), key or None
 
 
 def _optional_config():
@@ -258,6 +284,39 @@ def main():
     if args.list_agents:
         for name in agents.targets():
             print(f"  {name:<10} {agents.label(name)}")
+        return
+
+    # ── настройка и диагностика: конфиг OpenCode не обязателен ──
+    if args.setup:
+        from rb_tui import setup as setup_mod
+        settings, _cfg_models = _optional_config()
+        _lines, code = setup_mod.run(
+            key=args.key, base_url=args.base_url, agents=args.agents,
+            dry_run=args.dry_run, settings=settings,
+        )
+        if code:
+            console.wait_before_exit()
+            sys.exit(code)
+        return
+
+    if args.doctor:
+        from rb_tui import setup as setup_mod
+        settings, _cfg_models = _optional_config()
+        code = setup_mod.doctor(settings=settings)
+        if code:
+            console.wait_before_exit()
+            sys.exit(code)
+        return
+
+    if args.uninstall:
+        from rb_tui import uninstall as uninstall_mod
+        _lines, code = uninstall_mod.run(
+            restore=args.restore_config, keep_cache=args.keep_cache,
+            dry_run=args.dry_run, yes=args.yes,
+        )
+        if code:
+            console.wait_before_exit()
+            sys.exit(code)
         return
 
     # ── офлайн-экспорт каталога: конфиг OpenCode не обязателен ──

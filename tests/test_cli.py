@@ -45,10 +45,17 @@ class BaseAndKeyTest(unittest.TestCase):
         self.assertEqual(key, "env-key")
 
     def test_default_base_without_key(self):
-        with mock.patch.dict(os.environ, {}, clear=True):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(utils, "load_stored_key", return_value=None):
             base, key = cli._base_and_key({})
         self.assertEqual(base, "https://api.reformboss.com/v1")
         self.assertIsNone(key)
+
+    def test_stored_key_fallback(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(utils, "load_stored_key", return_value="stored"):
+            _base, key = cli._base_and_key({})
+        self.assertEqual(key, "stored")
 
 
 class OptionalConfigTest(unittest.TestCase):

@@ -135,13 +135,13 @@ def _render_claude(models, base_url, api_key, primary):
     return _json({"env": env})
 
 
-def _render_codex(models, base_url, primary):
-    main = _pick(models, primary)
-    main_id = _toml_string(main["id"]) if main else '""'
+def codex_tables(models, base_url):
+    """Только таблицы провайдера и профилей: для дозаписи в config.toml.
+
+    Верхние ключи `model_provider` и `model` сюда не входят: если дописать их
+    после таблиц, они попадут внутрь последней таблицы и станут невалидны.
+    """
     lines = [
-        'model_provider = "reformboss"',
-        f"model = {main_id}",
-        "",
         "[model_providers.reformboss]",
         'name = "ReformBoss"',
         f"base_url = {_toml_string(base_url)}",
@@ -156,6 +156,17 @@ def _render_codex(models, base_url, primary):
             'model_provider = "reformboss"',
         ]
     return "\n".join(lines) + "\n"
+
+
+def _render_codex(models, base_url, primary):
+    main = _pick(models, primary)
+    main_id = _toml_string(main["id"]) if main else '""'
+    header = [
+        'model_provider = "reformboss"',
+        f"model = {main_id}",
+        "",
+    ]
+    return "\n".join(header) + "\n" + codex_tables(models, base_url)
 
 
 def _render_continue(models, base_url, api_key, primary):
