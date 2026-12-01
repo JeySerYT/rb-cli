@@ -27,13 +27,14 @@ def _ask(prompt):
 
 
 def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
-        cfg_models, probe_budget):
+        cfg_models, probe_budget, source_meta=None):
     """Показать главный экран и обрабатывать выбор до выхода."""
     last_results = None
 
     def redraw():
         render_home(cfg_models, live, new, gone, load_metrics(), prev_date,
-                    appeared, disappeared, base, __version__)
+                    appeared, disappeared, base, __version__,
+                    source_meta=source_meta)
 
     redraw()
     while True:
@@ -104,13 +105,16 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
                         print(r(msg))
 
         elif choice == "3":
-            results, _throttled = run_probe_cycle(
-                base, key, live, budget=probe_budget)
-            if results:
-                print_test_table(results, load_metrics())
-                last_results = results
-            elif results is not None:
-                print(y("  нет результатов для таблицы"))
+            if not key:
+                print(y("  для проб нужен apiKey: каталог из IDE-кеша доступен и без него"))
+            else:
+                results, _throttled = run_probe_cycle(
+                    base, key, live, budget=probe_budget)
+                if results:
+                    print_test_table(results, load_metrics())
+                    last_results = results
+                elif results is not None:
+                    print(y("  нет результатов для таблицы"))
 
         elif choice == "4" and (last_results or new or gone):
             ts = datetime.now().strftime("%d.%m.%Y %H:%M")

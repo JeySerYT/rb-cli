@@ -56,6 +56,32 @@ def set_config(path):
     CONFIG = path
 
 
+# ── сохранённый ключ ──
+
+def stored_key_file():
+    """Файл с ключом, который rb-tui запоминает после --setup."""
+    return os.path.join(CACHE, "key.txt")
+
+
+def load_stored_key():
+    try:
+        with open(stored_key_file(), encoding="utf-8-sig") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def save_stored_key(key):
+    """Запомнить ключ (права 0600 там, где это работает)."""
+    path = stored_key_file()
+    atomic_write(path, str(key or "").strip() + "\n")
+    if os.name == "posix":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+
 # ── ANSI colors ──
 
 def c(txt, code):

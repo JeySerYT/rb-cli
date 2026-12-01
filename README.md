@@ -33,6 +33,10 @@ on Linux, macOS, and Windows — no Python needed.
 ## Features
 
 - Reconcile the catalog with the config and safely edit `providers.reformboss.models`.
+- Read the catalog from the local iishko-ide cache - no API key or network needed,
+  and no catalog requests that the gateway may treat as probing.
+- Export the catalog as ready-to-paste config fragments for OpenCode, Claude Code,
+  Codex CLI, Cursor, Cline, Roo Code, Kilo Code, Continue, and aider.
 - Checks with a budget, rotation, and cooldown — no mass API polling.
 - TTFT, TTS, TPS, success rate, health score, and history in JSONL.
 - Anomalies: latency spikes, TPS drops, and `system_fingerprint` changes.
@@ -60,7 +64,8 @@ irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/install.ps1 | iex
 The installers download the binary, verify sha256 (`sha256sum` or
 `shasum -a 256`), and add it to `PATH`. The directory can be overridden with
 `RB_TUI_INSTALL_DIR`, the version with `RB_TUI_VERSION`, and the repository with
-`RB_TUI_REPO`.
+`RB_TUI_REPO`. Set `RB_TUI_SETUP=1` to run `rb-tui --setup` right after
+installation, so the key and agent configs are in place in one command.
 
 ### Manually
 
@@ -96,12 +101,52 @@ pip install -e .
 ## Quick start
 
 ```bash
+rb-tui --setup         # one step: key + configs for the agents you have
 rb-tui                 # interactive mode
 rb-tui --report        # what's in the catalog and config
 rb-tui --test          # check a batch of models
 rb-tui --top 10        # top by TTFT
 rb-tui --serve         # dashboard at http://127.0.0.1:9090
+rb-tui --source ide --catalog-json            # catalog from the iishko-ide cache
+rb-tui --source ide --export-agent all --export-path ./agent-configs
 ```
+
+### Zero-config setup
+
+`rb-tui --setup` does the whole routine for a new user: it takes the key, checks
+it against the gateway, and writes the `reformboss` provider into the agents
+installed on the machine. Then `rb-tui` itself works without env variables.
+
+```bash
+rb-tui --setup                  # asks for the key only if it is not found
+rb-tui --setup --agent all      # every supported agent
+rb-tui --setup --dry-run        # show the plan, write nothing
+rb-tui --doctor                 # verify key, catalog, and agent configs
+```
+
+The key is taken from `--key`, then the OpenCode config, then
+`REFORMBOSS_API_KEY` / `IISHKO_API_KEY` / `REFORMBOSS_DIRECT_API_KEY`, then the
+key saved by an earlier `--setup`, and only after that it asks for input. The
+key is stored in the rb-tui cache (`%LOCALAPPDATA%\rb-tui\key.txt` on Windows,
+`~/.config/reformboss-tui/key.txt` elsewhere) with `0600` where the OS allows it.
+
+Edits are never blind: the provider is inserted into the existing
+JSON/JSONC/TOML, a `<file>.bak-<timestamp>` copy is made, and the result is
+parsed again before saving. If parsing fails, the file is left untouched.
+
+| Agent | What `--setup` writes |
+|---|---|
+| OpenCode | `provider.reformboss` in the global config; stale `model` / `small_model` are repointed to a live model |
+| Claude Code | `env` in `~/.claude/settings.json` |
+| Codex CLI | `~/.codex/config.toml`, created or with the provider tables appended |
+| Continue | `~/.continue/config.yaml` when missing, otherwise a snippet |
+| aider | `~/.aider.conf.yml` when missing, otherwise a snippet |
+| Cline / Roo / Kilo / Cursor | a ready snippet in the rb-tui cache plus a short instruction |
+
+> [!NOTE]
+> The gateway is OpenAI-compatible. Claude Code needs an Anthropic-compatible
+> endpoint, so point it at a proxy such as `claude-code-router`; `--setup` still
+> records the values in `~/.claude/settings.json`.
 
 ### Interactive mode
 
@@ -129,6 +174,42 @@ Full list: `rb-tui --help`.
 | `rb-tui --config-check` | Check JSONC, key, permissions, baseURL, and catalog |
 | `rb-tui --config <PATH>` | Specify the config manually |
 | `rb-tui --prune-backups [N]` | Delete backups older than N days |
+
+### Setup and diagnostics
+
+| Command | What it does |
+|---|---|
+| `rb-tui --setup` | Key plus agent configs in one step (asks for the key if needed) |
+| `rb-tui --key <KEY>` | Key for `--setup` |
+| `rb-tui --agent <TARGET\|all>` | Limit `--setup` to specific agents (repeatable) |
+| `rb-tui --dry-run` | Show the `--setup` plan without writing files |
+| `rb-tui --doctor` | Check the key, catalog, and agent configs |
+
+### Catalog sources and other agents
+
+| Command | What it does |
+|---|---|
+| `rb-tui --source auto\|api\|ide` | Catalog source: `auto` (IDE cache first, then API), `ide`, `api` (default `auto`) |
+| `rb-tui --ide-cache <PATH>` | `models-cache.json` of iishko-ide (or a saved `GET /v1/models` dump) |
+| `rb-tui --catalog-json [PATH]` | Catalog with metadata as JSON (stdout without a path) |
+| `rb-tui --list-agents` | Export targets and their destinations |
+| `rb-tui --export-agent <TARGET\|all>` | Config fragment for one agent or all of them |
+| `rb-tui --export-path <PATH>` | Where to write the fragment (stdout without a path; for `all` a directory) |
+| `rb-tui --export-model <MODEL>` | Primary model for the fragment (default: first in the catalog) |
+| `rb-tui --api-key <KEY>` | Key to embed in the fragment (default: `${REFORMBOSS_API_KEY}` placeholder) |
+
+Export targets:
+
+| Target | Destination |
+|---|---|
+| `opencode` | `providers.reformboss` block of `opencode.json` / `opencode.jsonc` |
+| `claude` | `env` block of `~/.claude/settings.json` |
+| `codex` | `~/.codex/config.toml` |
+| `continue` | `models` list of `~/.continue/config.yaml` |
+| `cline` / `roo` / `kilo` | "OpenAI Compatible" profile values (settings live in VS Code storage, so copy the fields) |
+| `cursor` | Values for Cursor → Settings → Models (Cursor has no config file) |
+| `aider` | `.aider.conf.yml` |
+| `openai` | Reference JSON for any other OpenAI-compatible agent |
 
 ### Checks and metrics
 
@@ -187,6 +268,7 @@ Full list: `rb-tui --help`.
 | `rb-tui --report-bug [FILE]` | Open an Issue with the saved report |
 | `rb-tui --update-check` | Check for a new version |
 | `rb-tui --update` | Update the binary |
+| `rb-tui --uninstall` | Remove the cache, key, and binary |
 | `rb-tui --version` | Version |
 
 ## Configuration
@@ -203,11 +285,59 @@ The directory is checked for `opencode.jsonc` and `opencode.json` (`.jsonc` take
 If `reformboss` is present only in the other file in the list, that one wins.
 Override: `--config <path>`, `RB_TUI_CONFIG`, or `OPENCODE_CONFIG_DIR`.
 
+### Catalog without the API
+
+iishko-ide stores the last successful gateway catalog locally. rb-tui can read
+that cache instead of calling `GET /v1/models`, so browsing and exporting the
+catalog needs neither an API key nor network access:
+
+```bash
+rb-tui --source ide --report
+rb-tui --source ide --catalog-json catalog.json
+```
+
+| OS | Default cache |
+|---|---|
+| Windows | `%USERPROFILE%\.iishko-ide\userdata\iishko\models-cache.json` |
+| Linux / macOS | `~/.iishko-ide/userdata/iishko/models-cache.json` |
+
+The base directory is `$IISHKO_HOME` when set; the IDE uses the `dev` profile
+directory instead of `userdata` when it runs against a dev server, and rb-tui
+picks the newest of the two. Override the file with `--ide-cache <PATH>` or
+`RB_TUI_IDE_CACHE`.
+
+The cache holds only the model list; it is read-only for rb-tui. Device tokens,
+`device.json`, and `account.json` are never opened, and no credentials are copied
+or extracted - the gateway restrictions stay intact. The report shows the cache
+path and its age; if the list looks stale, open iishko-ide once to refresh it.
+If the cache is missing, `--source auto` falls back to the API when a key is
+available, while `--source ide` fails with the list of paths it checked.
+
+### Exporting the catalog to other agents
+
+```bash
+rb-tui --source ide --export-agent opencode
+rb-tui --source ide --export-agent codex --export-model deepseek-v4.1-flash
+rb-tui --source ide --export-agent all --export-path ./agent-configs
+```
+
+`--export-agent all --export-path <DIR>` writes one `reformboss.<target>.<ext>`
+file per agent. Without `--export-path` the fragment goes to stdout, so it can be
+piped or reviewed first. rb-tui never edits another agent's config in place:
+Cline/Roo/Kilo keep their state in VS Code storage, Cursor has no config file,
+and the remaining configs are better reviewed before merging.
+
+Codex reads the key from `REFORMBOSS_API_KEY`; other fragments keep the
+`${REFORMBOSS_API_KEY}` placeholder unless `--api-key` is passed.
 ### Environment variables
 
 | Variable | Meaning |
 |---|---|
 | `RB_TUI_CONFIG` | Path to the OpenCode config |
+| `RB_TUI_IDE_CACHE` | Path to the iishko-ide `models-cache.json` or a saved catalog dump |
+| `IISHKO_HOME` | iishko-ide data directory (default `~/.iishko-ide`) |
+| `REFORMBOSS_API_KEY` | API key if the config uses `{env:REFORMBOSS_API_KEY}` or if no config is present |
+| `REFORMBOSS_API_BASE_URL` | API base URL override |
 | `RB_TUI_REPO` | Update repository, defaults to `JeySerYT/rb-tui` |
 | `RB_TUI_UPDATE_TTL` | Update check interval, seconds (`0` — every run) |
 | `RB_TUI_NO_UPDATE_CHECK` | `1` — don't check for updates |
@@ -269,7 +399,35 @@ rb-tui --update
 
 The binary checks for a new version on every run (at most once an hour),
 verifies sha256, and atomically replaces itself. On Windows, the replacement is applied after
-exit. When running from source, `--update` does not work — update via `pip`.
+exit. When running from source, `--update` does not work: update via `pip`.
+
+## Uninstalling
+
+```powershell
+rb-tui --uninstall              # asks once before deleting
+rb-tui --uninstall --dry-run    # show what would go
+rb-tui --uninstall --yes        # no questions (installers use this)
+irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/uninstall.ps1 | iex
+```
+
+```bash
+rb-tui --uninstall --yes
+curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-tui/main/uninstall.sh | sh
+```
+
+`--uninstall` removes only what belongs to rb-tui: the cache (metrics, saved key,
+catalog state, probe pauses, agent snippets) and, when running as a binary, the
+binary itself plus its PATH entry. Other agents' configs are left alone. Two
+opt-outs:
+
+| Flag | Effect |
+|---|---|
+| `--keep-cache` | Keep metrics and the saved key |
+| `--restore-config` | Restore the OpenCode config from the newest `.bak-*` made before `--setup` |
+
+Config backups (`opencode.json.bak-*`) are never deleted automatically. If a
+binary cannot delete itself (for example it was moved), the script prints the
+path so you can remove it by hand.
 
 ## Development
 

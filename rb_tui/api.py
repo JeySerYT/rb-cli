@@ -19,6 +19,10 @@ def api_key(settings):
         # Блокнот сохраняет UTF-8 с BOM: без utf-8-sig BOM уедет в заголовок.
         with open(path, encoding="utf-8-sig") as f:
             return f.read().strip()
+    # OpenCode поддерживает {env:VAR}: не дублируем секрет в конфиге.
+    m = re.match(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}", key or "")
+    if m:
+        return (os.environ.get(m.group(1)) or "").strip() or None
     return key
 
 

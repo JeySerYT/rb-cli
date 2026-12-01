@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## Unreleased
 
+## [0.7.0-beta.1] - 2026-12-02
+
 ### Added
 
 - Groups and new items in the interactive menu: metrics overview, anomalies,
@@ -12,6 +14,26 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 - Quarantine for a corrupted `metrics-history.json`: the file is moved aside to
   `.corrupt-*` instead of being overwritten with an empty data set.
 - Masking of webhook tokens in crash reports and command-line arguments.
+- Catalog from the local iishko-ide cache: `--source auto|api|ide`,
+  `--ide-cache`, `--catalog-json`. The cache is read without a key or network,
+  and tokens and `device.json` are never touched.
+- Catalog export to other agents' configs: `--export-agent` (OpenCode, Claude
+  Code, Codex CLI, Cursor, Cline, Roo, Kilo, Continue, aider), `--export-path`,
+  `--export-model`, `--api-key`, `--list-agents`.
+- The report shows the catalog source, the iishko-ide cache path, and its age.
+- One-step setup: `rb-tui --setup` finds or asks for the key, verifies it against
+  the gateway, saves it to the rb-tui cache, and writes the `reformboss` provider
+  into the agents installed on the machine (`--agent`, `--key`, `--base-url`,
+  `--dry-run`). Existing configs are edited in place with a `.bak-<timestamp>`
+  backup and re-parsed before saving; stale `model` and `small_model` are
+  repointed to a live model.
+- `rb-tui --doctor` reports the key source, catalog size, provider model count,
+  stale models, dead `model`/`small_model` references, and per-agent setup state.
+- `rb-tui --uninstall` removes the cache, the saved key, and the binary with its
+  PATH entry (`--keep-cache`, `--restore-config`, `--yes`, `--dry-run`), plus
+  `uninstall.ps1` and `uninstall.sh`.
+- `install.ps1` and `install.sh` can run `--setup` right after install
+  (`RB_TUI_SETUP=1`).
 
 ### Changed
 
@@ -34,6 +56,11 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 - The probe budget is deducted only after successful requests.
 - Metric timestamps are stored with an offset; old entries are still readable.
 - `install.sh`, `install.ps1`, and `--update` work when all releases are pre-releases.
+- `{env:VAR}` in `apiKey` is resolved from the environment for probes too, not
+  only inside the OpenCode config; `REFORMBOSS_API_KEY` and
+  `REFORMBOSS_API_BASE_URL` are supported.
+- Commands that need no key (catalog, report, export) no longer fail at startup;
+  the key is required only for probes, benchmarks, and `--sync`.
 
 > The version has not been bumped: work continues under `0.6.0-beta.1` and will
 > be included in the next prerelease.

@@ -159,18 +159,25 @@ def cmd_speed(base, key, model_id):
     print_speed_result(model_id, tps, err)
 
 
-def cmd_watch(base, key, interval=300, runs=0, budget=None):
+def cmd_watch(base, key, interval=300, runs=0, budget=None, catalog_fetch=None):
     """Обновлять статус порцией моделей каждые N секунд."""
     print(bold("  WATCH MODE"))
     limit = f", {runs} циклов" if runs > 0 else ""
     print(dim(f"  обновление каждые {interval} сек{limit}, Ctrl+C для выхода"))
     print()
 
+    def fetch():
+        if catalog_fetch is not None:
+            models, _owned, err, _meta, _details = catalog_fetch()
+            return models, err
+        models, _owned, err = fetch_catalog(base, key)
+        return models, err
+
     done = 0
     try:
         while runs <= 0 or done < runs:
             done += 1
-            live, _, err = fetch_catalog(base, key)
+            live, err = fetch()
             if live is None:
                 print(r(f"  каталог недоступен: {err}"))
                 if runs > 0 and done >= runs:
