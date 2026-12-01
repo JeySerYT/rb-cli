@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 from rb_tui.metrics import (
     load_metrics, model_status, find_anomalies, health_score,
@@ -210,15 +211,27 @@ def notify_anomalies(metrics=None, dedup_hours=DEDUP_HOURS):
             )
 
 
+WEBHOOK_DOMAINS = (
+    ("discord", "discord.com"),
+    ("discord", "discordapp.com"),
+    ("slack", "slack.com"),
+    ("telegram", "telegram.org"),
+)
+
+
 def webhook_format(url):
-    """Определить формат payload по хосту."""
-    low = (url or "").lower()
-    if "discord" in low:
-        return "discord"
-    if "hooks.slack" in low or "slack.com" in low:
-        return "slack"
-    if "telegram" in low:
-        return "telegram"
+    """Определить формат payload по хосту.
+
+    Сравниваем имя хоста, а не подстроку во всём URL: иначе ссылка вида
+    https://example.com/?next=slack.com считалась бы Slack-хуком.
+    """
+    try:
+        host = (urlsplit(url or "").hostname or "").lower()
+    except ValueError:
+        host = ""
+    for fmt, domain in WEBHOOK_DOMAINS:
+        if host == domain or host.endswith("." + domain):
+            return fmt
     return "generic"
 
 
