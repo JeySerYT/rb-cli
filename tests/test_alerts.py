@@ -51,6 +51,17 @@ class AlertsTest(unittest.TestCase):
         self.assertEqual(alerts.webhook_format("https://hooks.slack.com/x"), "slack")
         self.assertEqual(alerts.webhook_format("https://discord.com/api/webhooks/x"), "discord")
         self.assertEqual(alerts.webhook_format("https://example.com/hook"), "generic")
+        self.assertEqual(alerts.webhook_format("https://api.telegram.org/bot1/sendMessage"), "telegram")
+        self.assertEqual(alerts.webhook_format("https://discordapp.com/api/webhooks/x"), "discord")
+
+    def test_webhook_format_is_host_based(self):
+        # Подстрока в пути или query не делает ссылку хуком этого сервиса.
+        self.assertEqual(alerts.webhook_format("https://example.com/?next=slack.com"), "generic")
+        self.assertEqual(alerts.webhook_format("https://example.com/telegram"), "generic")
+        self.assertEqual(alerts.webhook_format("https://slack.com.evil.example/x"), "generic")
+        self.assertEqual(alerts.webhook_format("https://notdiscord.com/x"), "generic")
+        self.assertEqual(alerts.webhook_format(""), "generic")
+        self.assertEqual(alerts.webhook_format(None), "generic")
 
     def test_send_webhook_rejects_file_scheme(self):
         self.assertFalse(alerts.send_webhook("file:///etc/passwd", {"text": "x"}))
