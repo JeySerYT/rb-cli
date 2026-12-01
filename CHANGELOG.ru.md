@@ -5,6 +5,18 @@
 
 ## Unreleased
 
+### Добавлено
+
+- `install.sh` переходит на сборку под Intel через Rosetta, если архива под
+  Apple Silicon в релизе нет, и сообщает об этом.
+
+### Изменено
+
+- Windows и Linux публикуются, не дожидаясь macOS. macOS собирается в
+  `release-macos.yml` и доливает архивы в готовый релиз, а
+  `release-macos-backfill.yml` повторяет попытку раз в 6 часов, пока macOS-архива
+  нет. Тесты macOS идут на `main`, а не блокируют каждый PR.
+
 ## [0.7.0-beta.1] - 2026-12-02
 
 ### Added

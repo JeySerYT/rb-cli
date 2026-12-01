@@ -83,6 +83,11 @@ irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/install.ps1 | iex
 Windows на ARM64 использует `windows-x86_64.zip` через эмуляцию x64.
 Распаковать и положить `rb-tui` (или `rb-tui.exe`) в каталог из `PATH`.
 
+macOS-архивы могут появиться позже Linux и Windows: hosted-раннер macOS иногда
+не выделяют. Если архива под Apple Silicon в релизе нет, `install.sh` ставит
+сборку под Intel и запускает её через Rosetta (`softwareupdate
+--install-rosetta`, если Rosetta ещё не установлена).
+
 ### Из исходников
 
 ```bash
