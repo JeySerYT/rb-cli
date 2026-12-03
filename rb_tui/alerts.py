@@ -9,6 +9,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
+from rb_tui import debug
 from rb_tui.metrics import (
     load_metrics, model_status, find_anomalies, health_score,
 )
@@ -171,6 +172,9 @@ def desktop_notify(title, message, urgency="normal", system=None):
     """
     report = desktop_notify_report(title, message, urgency, system=system)
     if not report["ok"]:
+        debug.warn("alerts", "desktop-уведомление не показано",
+                   channel=report.get("channel"), detail=report.get("detail"),
+                   title=title)
         console_alert(title, message)
     return report["ok"]
 
@@ -222,7 +226,10 @@ def _load_alerted():
         with open(ALERTS_STATE, encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, dict) else {}
-    except Exception:
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        debug.error("alerts", "не прочитал alerts-state.json", exc=e)
         return {}
 
 
@@ -331,9 +338,11 @@ def send_webhook(url, payload, retries=2):
     """Отправить сводку на вебхук с парой повторов."""
     try:
         url = check_url(url)
-    except ValueError:
+    except ValueError as e:
+        debug.warn("alerts", "некорректный адрес вебхука", exc=str(e))
         return False
     data = json.dumps(payload).encode()
+    last_error = None
     for attempt in range(retries + 1):
         req = urllib.request.Request(url, data=data, headers={
             "Content-Type": "application/json",
@@ -344,9 +353,11 @@ def send_webhook(url, payload, retries=2):
             with urllib.request.urlopen(req, timeout=10):
                 pass
             return True
-        except Exception:
+        except Exception as e:
+            last_error = e
             if attempt < retries:
                 time.sleep(0.5 * (attempt + 1))
+    debug.error("alerts", "вебхук не принял сводку", exc=last_error)
     return False
 
 

@@ -76,8 +76,8 @@ class SyncTest(unittest.TestCase):
         # Неудачная правка не должна приближать удаление моделей.
         sync.apply_edits.return_value = (False, "boom")
         with mock.patch.dict(os.environ, {"REFORMBOSS_PRUNE_AFTER": "1"}):
-            with self.assertRaises(SystemExit):
-                sync.auto_sync([], ["gone"], ["alive"])
+            ok = sync.auto_sync([], ["gone"], ["alive"])
+        self.assertFalse(ok)
         self.assertFalse(os.path.exists(self.missing))
 
     def test_rollback_restores_last_valid_backup(self):

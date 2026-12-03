@@ -1,10 +1,15 @@
-"""Интерактивный режим: запуск rb-tui без аргументов."""
+"""Интерактивный режим: запуск rb-tui без аргументов.
+
+Экран компактный: три строки статуса и меню в несколько строк. Полный отчёт
+со списком моделей печатается только по `r` или `--report`, чтобы обычный
+запуск не уводил терминал в прокрутку.
+"""
 
 import contextlib
 import io
 from datetime import datetime
 
-from rb_tui import __version__, console, utils
+from rb_tui import __version__, console, debug, utils
 from rb_tui import update as updater
 from rb_tui.alerts import notify_hint, test_notify
 from rb_tui.commands import run_probe_cycle
@@ -13,7 +18,7 @@ from rb_tui.config import (
 )
 from rb_tui.metrics import load_metrics
 from rb_tui.render import (
-    render_header, render_home, render_menu, print_test_table, print_top,
+    render_compact, render_home, render_menu, print_test_table, print_top,
     print_stats, print_info, print_trend, print_anomalies, print_filtered,
 )
 from rb_tui.utils import cy, dim, g, r, y, fzf_multi, set_tag
@@ -46,13 +51,40 @@ def _pause():
         pass
 
 
+def _menu_items(new, gone):
+    items = []
+    if new:
+        items.append(("Каталог", "1", f"добавить ({len(new)})"))
+    if gone:
+        items.append(("Каталог", "2", f"убрать ({len(gone)})"))
+    items += [
+        ("Каталог", "o", "обновить каталог"),
+        ("Каталог", "3", "проба"),
+        ("Каталог", "4", "в лог"),
+        ("Метрики", "5", "метрики"),
+        ("Метрики", "6", "аномалии"),
+        ("Метрики", "7", "тренд"),
+        ("Инструменты", "c", "конфиг"),
+        ("Инструменты", "d", "diff"),
+        ("Инструменты", "t", "тег"),
+        ("Инструменты", "f", "фильтр"),
+        ("Инструменты", "r", "отчёт"),
+        ("Инструменты", "a", "агент"),
+        ("Инструменты", "x", "отладка"),
+        ("Инструменты", "n", "уведомления"),
+        ("Инструменты", "u", "обновление"),
+        ("Выход", "q", "выход"),
+    ]
+    return items
+
+
 def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
-        cfg_models, probe_budget, source_meta=None):
-    """Показать главный экран и обрабатывать выбор до выхода."""
+        cfg_models, probe_budget, source_meta=None, refresh=None):
+    """Показать компактный экран и обрабатывать выбор до выхода."""
     last_results = None
 
     def redraw(full=False):
-        """Полный отчёт при старте, дальше - компактная шапка.
+        """Компактная шапка; полный отчёт - только по явному запросу.
 
         Экран очищается, а кадр пишется одной строкой: иначе на Windows
         каждый print() перерисовывает консоль и всё «печатается» на глазах.
@@ -67,33 +99,15 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
             )
         else:
             text = _capture(
-                render_header, cfg_models, live, metrics, __version__,
-                source_meta=source_meta,
+                render_compact, cfg_models, live, new, gone, metrics,
+                __version__, source_meta=source_meta, prev_date=prev_date,
+                appeared=appeared, disappeared=disappeared,
             )
         console.write_frame(text)
 
-    redraw(full=True)
+    redraw()
     while True:
-        items = []
-        if new:
-            items.append(("Каталог", "1", f"добавить новые в конфиг ({len(new)})"))
-        if gone:
-            items.append(("Каталог", "2", f"убрать пропавшие ({len(gone)})"))
-        items += [
-            ("Каталог", "3", "тест доступности (бюджет + ротация)"),
-            ("Каталог", "4", "записать сводку в лог конфига"),
-            ("Метрики", "5", "сводка и топ моделей"),
-            ("Метрики", "6", "аномалии"),
-            ("Метрики", "7", "тренд и карточка модели"),
-            ("Инструменты", "c", "проверка конфига"),
-            ("Инструменты", "d", "diff с последним бэкапом"),
-            ("Инструменты", "t", "установить тег модели"),
-            ("Инструменты", "f", "модели по тегу"),
-            ("Инструменты", "u", "проверить обновление"),
-            ("Инструменты", "n", "тест уведомлений"),
-            ("Выход", "q", "выйти"),
-        ]
-        console.write_frame(_capture(render_menu, items))
+        console.write_frame(_capture(render_menu, _menu_items(new, gone)))
         answer = _ask(cy("  выбор: "))
         if answer is None:
             break
@@ -101,6 +115,27 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
 
         if choice == "q":
             break
+
+        elif choice == "o":
+            if refresh is None:
+                print(y("  обновление каталога недоступно"))
+            else:
+                try:
+                    state = refresh()
+                except Exception as e:
+                    debug.error("catalog", "обновить каталог", exc=e)
+                    print(r(f"  каталог недоступен: {e}"))
+                else:
+                    live = state["live"]
+                    new = state["new"]
+                    gone = state["gone"]
+                    cfg_models = state["cfg_models"]
+                    prev_date = state["prev_date"]
+                    appeared = state["appeared"]
+                    disappeared = state["disappeared"]
+                    source_meta = state["source_meta"]
+                    print(g(f"  каталог обновлён: {len(live)} моделей, "
+                            f"новых {len(new)}, лишних {len(gone)}"))
 
         elif choice == "1" and new:
             picked = fzf_multi(new, "Tab - выбрать, Enter - подтвердить, Esc - отмена",
@@ -202,7 +237,7 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
             mid = _ask(cy("  модель: "))
             if mid is None:
                 break
-            tag = _ask(cy("  тег (пусто — снять): "))
+            tag = _ask(cy("  тег (пусто - снять): "))
             if tag is not None:
                 set_tag(mid.strip(), tag.strip())
                 print(g(f"  тег '{tag.strip()}' установлен для {mid.strip()}"))
@@ -213,13 +248,26 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
                 print_filtered(live, tag=tag.strip() or None,
                                metrics=load_metrics())
 
-        elif choice == "u":
-            try:
-                latest = updater.check_cached()
-                print(y(f"  доступна v{latest} (у тебя v{__version__})")
-                      if latest else g("  обновлений нет"))
-            except Exception as e:
-                print(y(f"  проверить не удалось: {e}"))
+        elif choice == "r":
+            redraw(full=True)
+
+        elif choice == "a":
+            from rb_tui import schedule as sched
+            installed, msg = sched.status()
+            print(g(f"  {msg}") if installed else y(f"  {msg}"))
+            if not installed:
+                answer = _ask(cy("  включить проверку раз в 5 минут? [y/N]: "))
+                if answer is not None and answer.strip().lower() in ("y", "д", "yes"):
+                    ok, msg = sched.install()
+                    print(g(f"  {msg}") if ok else r(f"  {msg}"))
+
+        elif choice == "x":
+            print(dim("  " + debug.paths()["dir"]))
+            lines = debug.tail(30)
+            if lines:
+                print("\n".join("  " + line for line in lines))
+            else:
+                print(dim("  журнал пока пуст"))
 
         elif choice == "n":
             report = test_notify()
@@ -228,6 +276,15 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
             else:
                 print(r(f"  уведомление НЕ показано: {report['detail']}"))
                 print(f"  что проверить: {notify_hint()}")
+
+        elif choice == "u":
+            try:
+                latest = updater.check_cached()
+                print(y(f"  доступна v{latest} (у тебя v{__version__})")
+                      if latest else g("  обновлений нет"))
+            except Exception as e:
+                debug.error("update", "проверка обновления", exc=e)
+                print(y(f"  проверить не удалось: {e}"))
 
         else:
             print(y("  нет такого пункта"))

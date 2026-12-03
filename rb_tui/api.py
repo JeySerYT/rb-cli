@@ -6,7 +6,30 @@ import re
 import urllib.error
 import urllib.request
 
+from rb_tui import utils
 from rb_tui.utils import check_url
+
+DEFAULT_BASE = "https://api.reformboss.com/v1"
+
+
+def base_and_key(settings):
+    """baseURL и ключ: конфиг → переменные окружения → сохранённый ключ.
+
+    Одна точка правды для CLI и фонового агента. `--key` и `--base-url`
+    попадают сюда через переменные окружения, поэтому работают для любой
+    команды, а не только для `--setup`.
+    """
+    base = (
+        settings.get("baseURL")
+        or os.environ.get("REFORMBOSS_API_BASE_URL")
+        or DEFAULT_BASE
+    )
+    key = (
+        api_key(settings)
+        or (os.environ.get("REFORMBOSS_API_KEY") or "").strip()
+        or utils.load_stored_key()
+    )
+    return base.rstrip("/"), key or None
 
 
 def api_key(settings):

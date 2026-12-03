@@ -58,10 +58,11 @@ def add_metric(metrics, model_id, status, ttft, total_time, tokens, fingerprint=
     }
     if tts is not None:
         entry["tts"] = tts
-        # Эффективный throughput: завершённые токены за всё время ответа.
-        # Окно «после первого токена» у буферизующих шлюзов даёт мусор.
+        # TPS считаем по окну генерации: всё время минус ожидание первого
+        # токена. Делить на total_time - значит штрафовать модель за TTFT.
         if tokens and total_time:
-            entry["tps"] = round(tokens / total_time, 1)
+            window = total_time - (ttft or 0)
+            entry["tps"] = round(tokens / (window if window > 0 else total_time), 1)
     if fingerprint:
         entry["fp"] = fingerprint
         prev = next(
@@ -233,15 +234,6 @@ def success_rate(metrics, model_id):
         return None
     ok = sum(1 for h in hist if h["status"] == "OK")
     return round(ok / len(hist) * 100)
-
-
-def shortest_ttft(metrics, model_id):
-    """Минимальный TTFT."""
-    hist = metrics.get(model_id, [])
-    ok_ttfts = [h["ttft"] for h in hist if h["status"] == "OK" and h["ttft"] is not None]
-    if not ok_ttfts:
-        return None
-    return round(min(ok_ttfts), 3)
 
 
 def full_stats(metrics, model_id):

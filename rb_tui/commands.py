@@ -4,7 +4,7 @@ import sys
 import time
 from datetime import datetime
 
-from rb_tui import __version__, guard
+from rb_tui import __version__, debug, guard
 from rb_tui.api import fetch_catalog
 from rb_tui.metrics import (
     load_metrics, save_metrics, record_metric,
@@ -44,8 +44,9 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
     budget = guard.DEFAULT_BUDGET if budget is None else budget
     if guard.daily_remaining() <= 0:
         if verbose:
-            print(y(f"  суточный лимит проб исчерпан ({guard.DEFAULT_DAILY_BUDGET}), "
+            print(y(f"  суточный лимит проб исчерпан ({guard.daily_budget()}), "
                     f"продолжу завтра"))
+        debug.warn("probe", "суточный лимит исчерпан", limit=guard.daily_budget())
         return [], False
     budget = guard.clamp_budget(budget)
     targets = guard.pick_targets(live, budget=budget)
@@ -57,6 +58,8 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
     if verbose:
         print(dim(f"  проверяю {len(targets)} из {len(live)} моделей каталога "
                   f"(пауза {guard.DEFAULT_DELAY:g}с, ротация)"))
+    debug.event("probe", "прогон", targets=len(targets), catalog=len(live),
+                budget=budget)
 
     throttled = False
     try:
@@ -68,6 +71,8 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
         print(r(f"  ⛔ API включил защиту: {e.msg}"))
         print(y(f"  прогон остановлен, пробы на паузе {guard.human_left(left)}."))
         print(dim(f"  проверено до срабатывания: {len(results)} — пишу только их."))
+        debug.error("probe", f"API включил защиту: {e.msg}",
+                    cooldown=left, done=len(results))
 
     if results:
         metrics = load_metrics()
@@ -75,8 +80,15 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
             metrics = record_metric(
                 metrics, mid, status, ttft, total, tokens, fp, msg, tts=tts,
             )
+            if status != "OK":
+                debug.error("probe", f"{mid}: {status} {msg}", model=mid,
+                            status=status, ttft=ttft, tts=tts, total=total,
+                            tokens=tokens)
         save_metrics(metrics)
         guard.commit(len(results), [item[0] for item in results])
+        ok = sum(1 for item in results if item[1] == "OK")
+        debug.event("probe", "прогон завершён", ok=ok, total=len(results),
+                    throttled=throttled)
 
     return results, throttled
 

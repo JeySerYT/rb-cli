@@ -14,7 +14,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "pytest", "setuptools", "pip"],
+    excludes=["tkinter", "pytest", "setuptools", "pip", "rb_tui_rs"],
     noarchive=False,
 )
 

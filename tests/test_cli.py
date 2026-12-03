@@ -58,6 +58,53 @@ class BaseAndKeyTest(unittest.TestCase):
         self.assertEqual(key, "stored")
 
 
+class SubcommandTest(unittest.TestCase):
+    def test_aliases_expand(self):
+        self.assertEqual(cli._expand_subcommands(["sync"]), ["--sync"])
+        self.assertEqual(
+            cli._expand_subcommands(["schedule", "install"]),
+            ["--schedule", "install"])
+        self.assertEqual(
+            cli._expand_subcommands(["daemon", "--every", "60"]),
+            ["--daemon", "--every", "60"])
+
+    def test_unknown_is_untouched(self):
+        self.assertEqual(cli._expand_subcommands(["nope"]), ["nope"])
+
+
+class ValidateArgsTest(unittest.TestCase):
+    def parse(self, *argv):
+        return cli._build_parser().parse_args(list(argv))
+
+    def test_two_actions_conflict(self):
+        args = self.parse("--sync", "--report")
+        with self.assertRaises(SystemExit), \
+                mock.patch("sys.stderr", io.StringIO()):
+            cli._validate_args(cli._build_parser(), args)
+
+    def test_every_requires_daemon_or_schedule(self):
+        args = self.parse("--every", "60")
+        with self.assertRaises(SystemExit), \
+                mock.patch("sys.stderr", io.StringIO()):
+            cli._validate_args(cli._build_parser(), args)
+
+    def test_daemon_flags_are_valid(self):
+        args = self.parse("--daemon", "--every", "60",
+                          "--probe-budget", "1")
+        cli._validate_args(cli._build_parser(), args)
+
+    def test_schedule_install_accepts_probe_budget(self):
+        args = self.parse("--schedule", "install", "--every", "300",
+                          "--probe-budget", "1")
+        cli._validate_args(cli._build_parser(), args)
+
+    def test_probe_budget_requires_a_probe_action(self):
+        args = self.parse("--probe-budget", "5")
+        with self.assertRaises(SystemExit), \
+                mock.patch("sys.stderr", io.StringIO()):
+            cli._validate_args(cli._build_parser(), args)
+
+
 class OptionalConfigTest(unittest.TestCase):
     def test_missing_config_is_empty(self):
         with tempfile.TemporaryDirectory() as tmp:

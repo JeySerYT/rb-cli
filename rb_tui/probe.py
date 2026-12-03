@@ -33,7 +33,14 @@ THROTTLE_WORDS = (
     "probe detected",
 )
 
-PROBE_PROMPT = "Count from 1 to 20, separated by single spaces. Output only the numbers."
+PROBE_PROMPT = (
+    "Расскажи о себе в пяти предложениях. Пиши связным текстом, "
+    "без списков, заголовков и Markdown."
+)
+# Короткий ответ вроде «1 2 3 ... 20» даёт скачущий TPS: несколько токенов
+# тонут в сетевой задержке. Пяти предложений хватает, чтобы замер был
+# устойчивым, но проба остаётся дешёвой.
+PROBE_MAX_TOKENS = 400
 
 
 class ProbeThrottled(Exception):
@@ -112,16 +119,20 @@ def _probe_once(base, key, model, stream=True):
     """Один запрос к модели. Возвращает кортеж (status, ttft, tts, total,
     tokens, fp, msg) — совместимый формат для CLI и тестов."""
     prompt = PROBE_PROMPT
-    r = stream_request(base, key, model, prompt, max_tokens=48, stream=stream)
+    r = stream_request(base, key, model, prompt, max_tokens=PROBE_MAX_TOKENS,
+                       stream=stream)
     return (r["status"], r["ttft"], r["tts"], r["total"], r["tokens"],
             r["fp"], r["msg"])
 
 
-def stream_request(base, key, model, prompt, max_tokens=200, stream=True, timeout=60):
+def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
+                   timeout=60, include_usage=True):
     """Один запрос к модели. Возвращает словарь с метриками и текстом ответа.
 
     TTFT — время до первого контент-чанка, TTS — до второго.
     Для нестримингового ответа TTS/TPS не вычисляются: замерять там нечего.
+    `include_usage` просит шлюз прислать точное число completion_tokens:
+    без него TPS считается по числу SSE-чанков и врёт.
     """
     payload = {
         "model": model,
@@ -130,6 +141,8 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True, timeou
     }
     if stream:
         payload["stream"] = True
+        if include_usage:
+            payload["stream_options"] = {"include_usage": True}
     body = json.dumps(payload).encode()
     headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
     url = check_url(base.rstrip("/") + "/chat/completions")
@@ -176,6 +189,13 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True, timeou
         except Exception:
             msg = f"HTTP {e.code}"
         msg = str(msg)[:80]
+        if stream and include_usage and e.code in (400, 422) \
+                and "stream_options" in msg.lower():
+            # шлюз не понимает stream_options — повторяем без точного usage
+            return stream_request(
+                base, key, model, prompt, max_tokens=max_tokens,
+                stream=True, timeout=timeout, include_usage=False,
+            )
         if stream and e.code in (400, 404, 422) and "stream" in msg.lower():
             # провайдер не умеет стриминг — повторяем обычным запросом
             return stream_request(
@@ -206,10 +226,18 @@ def _result(status, ttft=None, tts=None, total=None, tokens=0, chars=0,
 
 
 def effective_tps(r):
-    """Единая формула TPS: токены за всё время ответа (только для стрима)."""
+    """Токены в секунду на участке генерации (после первого токена).
+
+    Делить на всё время ответа неправильно: TTFT - это ожидание, а не
+    генерация. На длинном ответе (пять предложений) окно генерации даёт
+    устойчивый TPS.
+    """
     if r.get("tts") is None or not r.get("tokens") or not r.get("total"):
         return None
-    return round(r["tokens"] / r["total"], 1)
+    window = r["total"] - (r.get("ttft") or 0)
+    if window <= 0:
+        window = r["total"]
+    return round(r["tokens"] / window, 1)
 
 
 def _read_stream(resp, start):
@@ -262,7 +290,8 @@ def _read_stream(resp, start):
 
     total = round(time.monotonic() - start, 3)
     content = "".join(parts)
-    return first, second, total, chunks or usage_tokens, len(content), content, fp
+    # usage точнее числа чанков: один чанк может содержать несколько токенов.
+    return first, second, total, usage_tokens or chunks, len(content), content, fp
 
 
 def _call_or_throttle(base, key, model, prompt, max_tokens, timeout=60):

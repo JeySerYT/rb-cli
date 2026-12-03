@@ -2,10 +2,9 @@
 
 import json
 import os
-import sys
 from datetime import datetime
 
-from rb_tui import utils
+from rb_tui import debug, utils
 from rb_tui.utils import (
     STATE, MISSING, LOG,
     backup_config, prune_backups, parse_ok, atomic_write, atomic_copy,
@@ -20,7 +19,10 @@ def load_prev_catalog():
         with open(STATE, encoding="utf-8") as f:
             d = json.load(f)
         return d.get("date"), d.get("models")
-    except Exception:
+    except FileNotFoundError:
+        return None, None
+    except Exception as e:
+        debug.error("sync", "не прочитал прошлый каталог", exc=e)
         return None, None
 
 
@@ -37,7 +39,10 @@ def load_catalog_owned():
         with open(STATE, encoding="utf-8") as f:
             owned = json.load(f).get("owned") or {}
         return owned if isinstance(owned, dict) else {}
-    except Exception:
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        debug.error("sync", "не прочитал кэш владельцев", exc=e)
         return {}
 
 
@@ -46,7 +51,10 @@ def load_missing():
         with open(MISSING, encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else {}
-    except Exception:
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        debug.error("sync", "не прочитал missing.json", exc=e)
         return {}
 
 
@@ -56,8 +64,13 @@ def save_missing(d):
 
 def log_auto(msg):
     line = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {msg}"
-    with open(LOG, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError as e:
+        # Журнал может быть занят или недоступен: событие всё равно
+        # попадёт в папку отладки.
+        debug.error("sync", "не записал auto-sync.log", exc=e)
     print(line)
 
 
@@ -94,6 +107,11 @@ def _missing_days(item, today):
 
 
 def auto_sync(new, gone, live, source_meta=None):
+    """Привести конфиг к каталогу. Возвращает True, если правки не сорвались.
+
+    Раньше здесь был `sys.exit(1)`, и фоновый агент умирал от неудачной
+    правки. Теперь решение об остановке принимает вызывающий код.
+    """
     prune_days = _prune_days()
     # Старый счётчик запусков оставлен для совместимости, но по умолчанию
     # удаление считается по дням: три ручных запуска подряд не должны
@@ -104,7 +122,7 @@ def auto_sync(new, gone, live, source_meta=None):
         hours = int((source_meta or {}).get("age_seconds", 0) // 3600)
         log_auto(f"sync: IDE-кеш устарел ({hours} ч), правки пропущены "
                  f"(каталог={len(live)})")
-        return
+        return True
 
     missing = load_missing()
     today_date = datetime.now().date()
@@ -141,7 +159,7 @@ def auto_sync(new, gone, live, source_meta=None):
         save_missing(missing)
         tail = f", пропало={len(gone)} (ждут {prune_days} дн)" if gone else ""
         log_auto(f"sync: каталог={len(live)}, новых нет{tail}")
-        return
+        return True
 
     date = datetime.now().strftime("%d.%m.%Y")
     ok, msg = apply_edits(adds=new, comment_out=to_prune, deletes=[], note_date=date)
@@ -160,9 +178,12 @@ def auto_sync(new, gone, live, source_meta=None):
         log_auto("sync: " + ", ".join(parts))
         if to_prune:
             log_auto("  - " + ", ".join(to_prune))
+        return True
     else:
         log_auto(f"sync: ошибка правки: {msg}")
-        sys.exit(1)
+        debug.error("sync", "не удалось поправить конфиг", detail=msg,
+                    add=len(new), prune=len(to_prune))
+        return False
 
 
 def auto_rollback():

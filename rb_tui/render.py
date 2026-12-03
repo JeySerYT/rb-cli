@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from rb_tui import console, textfit
 from rb_tui.utils import (
     g, r, y, bl, dim, bold,
 )
@@ -79,7 +80,7 @@ def render_header(cfg_models, live, metrics, version, source_meta=None):
     """Компактная шапка: 3 строки вместо полного отчёта.
 
     Нужна, чтобы интерактивный режим не прокручивал экран после каждого
-    действия. Полный отчёт показывается только при старте.
+    действия. Полный отчёт показывается только по `r`.
     """
     models = list(metrics)
     stable_n = sum(1 for m in models if model_status(metrics, m) == "stable")
@@ -109,25 +110,88 @@ def render_header(cfg_models, live, metrics, version, source_meta=None):
 
 def render_home(cfg_models, live, new, gone, metrics, prev_date, appeared,
                 disappeared, base, version, source_meta=None):
-    """Главный экран интерактивного режима: полный отчёт + шапка."""
+    """Полный отчёт интерактивного режима: по запросу `r`, не на старте."""
+    render_header(cfg_models, live, metrics, version, source_meta=source_meta)
     render_report(cfg_models, live, new, gone, True, base, prev_date,
                   appeared, disappeared, source_meta=source_meta)
-    render_header(cfg_models, live, metrics, version, source_meta=source_meta)
     print()
 
 
-def render_menu(items):
-    """Меню по группам, компактно: без пустых строк между группами."""
-    print(dim("  " + "─" * 58))
-    current = None
+def render_compact(cfg_models, live, new, gone, metrics, version,
+                   source_meta=None, prev_date=None, appeared=None,
+                   disappeared=None):
+    """Главный экран: три строки статуса вместо простыни отчёта.
+
+    Полный список моделей намеренно не печатается: он уводит экран в
+    прокрутку, а нужен только при разборе (`r` или `--report`).
+    """
+    width = console.terminal_width()
+    models = list(metrics)
+    stable_n = sum(1 for m in models if model_status(metrics, m) == "stable")
+    unstable_n = sum(1 for m in models if model_status(metrics, m) == "unstable")
+    dead_n = sum(1 for m in models if model_status(metrics, m) == "dead")
+    checks = sum(len(metrics[m]) for m in models)
+    stale = sum(1 for m in cfg_models if m not in live)
+
+    source = ""
+    if source_meta:
+        source = f" · {source_meta.get('source', '?')}"
+        age = _age_text(source_meta.get("age_seconds"))
+        if age:
+            source += f" {dim('(' + age + ')')}"
+
+    print()
+    tail = f" {y('(' + str(stale) + ' лишних)')}" if stale else ""
+    print(f"  {bold('rb-tui')} {dim('v' + version)}   "
+          f"{dim('каталог')} {bold(str(len(live)))}   "
+          f"{dim('конфиг')} {len(cfg_models)}{tail}{dim(source)}")
+
+    score = health_score(metrics)
+    score_col = g if score >= 70 else (y if score >= 40 else r)
+    print(f"  {dim('health')} {score_col(str(score))}{dim('/100')}   "
+          f"{g('stable')} {stable_n}   {y('unstable')} {unstable_n}   "
+          f"{r('dead')} {dead_n}   {dim('проверок')} {checks}")
+
+    delta = []
+    if new:
+        delta.append(g(f"+{len(new)} новых"))
+    if gone:
+        delta.append(r(f"-{len(gone)} лишних"))
+    if appeared:
+        delta.append(g(f"+{len(appeared)} в каталоге"))
+    if disappeared:
+        delta.append(r(f"-{len(disappeared)} из каталога"))
+    if not delta:
+        delta.append(dim("каталог и конфиг сходятся"))
+    when = ""
+    if prev_date and (appeared or disappeared):
+        when = f" {dim('с ' + prev_date)}"
+    print("  " + dim(" · ").join(delta) + when)
+    print(dim("  " + "─" * (width - 2)))
+
+
+def render_menu(items, width=None):
+    """Компактное меню: одна строка на группу, с переносом по ширине."""
+    width = width or console.terminal_width()
+    print(dim("  " + "─" * (width - 2)))
+    line = "  "
+    plain = 2
+    prev_group = None
     for group, key, label in items:
-        if group != current:
-            print(bold(f"  {group}"))
-            current = group
-        print(f"  {bold(key)}{' ' * max(0, 3 - len(key))} {label}")
-    print(dim("  " + "─" * 58))
-    print(dim("  номер/клавиша - выбор · q - выход"))
-    print()
+        chunk = f"{key} {label}"
+        chunk_w = textfit.visible_width(chunk)
+        sep = ""
+        if plain > 2:
+            sep = "   " if group == prev_group else "  │  "
+        if plain + len(sep) + chunk_w > width and plain > 2:
+            print(line)
+            line, plain, sep = "  ", 2, ""
+        line += dim(sep) + bold(key) + " " + label
+        plain += len(sep) + chunk_w
+        prev_group = group
+    print(line)
+    print(dim("  " + "─" * (width - 2)))
+    print(dim("  клавиша + Enter · q - выход"))
 
 
 def _secs(value):
@@ -149,15 +213,13 @@ def print_test_table(results, metrics=None):
     if metrics is None:
         from rb_tui.metrics import load_metrics
         metrics = load_metrics()
-    print(bold(f"  ТЕСТ ДОСТУПНОСТИ ({len(results)} моделей)"))
-    print(f"  {'Модель':<34} {'TTFT':<7} {'TTS':<7} {'TPS':<7} {'Ср.TTFT':<8} {'Статус':<9} {'%/N':<7} {'Ошибка'}")
-    print(dim("  " + "─" * 102))
+    width = console.terminal_width()
+    name_w = max(18, min(32, width - 34))
+    print(bold(f"  ТЕСТ ДОСТУПНОСТИ · {len(results)}"))
+    print(f"  {dim('модель'.ljust(name_w))} {'TTFT':>6} {'TPS':>6}  "
+          f"{dim('статус')}  {dim('проба')}")
     for mid, status, ttft, tts, total, tokens, fp, msg in results:
         st = model_status(metrics, mid) if metrics else "?"
-        avg_t = avg_ttft(metrics, mid) if metrics else None
-        rate = success_rate(metrics, mid) if metrics else None
-
-        s_badge = ""
         if st == "stable":
             s_badge = g("stable")
         elif st == "unstable":
@@ -167,46 +229,37 @@ def print_test_table(results, metrics=None):
         else:
             s_badge = dim("?")
 
-        rate_str = ""
-        if rate is not None:
-            col = g if rate >= 80 else (y if rate >= 30 else r)
-            rate_str = col(f"{rate}%")
-
-        ttft_str = _secs(ttft)
-        tts_str = _secs(tts)
-
-        tps_str = ""
+        ttft_s = f"{ttft:.2f}" if ttft is not None else "-"
+        tps_s = "-"
         if tts is not None and tokens and total:
-            # Та же формула, что и в metrics.add_metric: эффективный TPS.
-            tps = tokens / total
-            tps_str = (g if tps >= 15 else (y if tps >= 5 else r))(f"{tps:.1f}")
-
-        avg_str = ""
-        if avg_t is not None:
-            avg_str = _secs(avg_t)
-
-        n_str = dim(f"/{len(metrics.get(mid, []))}") if metrics and mid in metrics else ""
+            # Та же формула, что и в metrics.add_metric: окно генерации.
+            window = total - (ttft or 0)
+            tps_s = f"{tokens / (window if window > 0 else total):.1f}"
 
         if status == "OK":
-            badge = g("OK   ")
-            msg_out = ""
+            badge = g("OK")
         elif status == "ERR":
-            badge = r("ERR  ")
-            msg_out = r(msg)
+            badge = r("ERR")
         else:
-            badge = y("НЕТ  ")
-            msg_out = y(msg)
+            badge = y("НЕТ")
 
-        print(f"  {mid:<34} {ttft_str:<7} {tts_str:<7} {tps_str:<7} {avg_str:<8} "
-              f"{s_badge:<9} {rate_str}{n_str:<7} {badge}{msg_out}")
+        err = ""
+        if status != "OK" and msg:
+            room = max(8, width - name_w - 30)
+            err = "  " + dim(console.fit(msg, room))
+        print(f"  {console.fit(mid, name_w).ljust(name_w)} {ttft_s:>6} "
+              f"{tps_s:>6}  {s_badge:<8} {badge}{err}")
 
-    ok = sum(1 for _, s, _, _, _, _, _, _ in results if s == "OK")
-    all_count = len(results)
-    stable_n = sum(1 for r_ in results if model_status(metrics or {}, r_[0]) == "stable")
-    print(f"\n  {dim('живых:')} {g(str(ok))} / {all_count}   "
-          f"{dim('stable:')} {g(str(stable_n))}   "
-          f"{dim('unstable:')} {y(str(sum(1 for r_ in results if model_status(metrics or {}, r_[0]) == 'unstable')))}   "
-          f"{dim('dead:')} {r(str(sum(1 for r_ in results if model_status(metrics or {}, r_[0]) == 'dead')))}")
+    ok = sum(1 for item in results if item[1] == "OK")
+    stable_n = sum(1 for item in results
+                   if model_status(metrics or {}, item[0]) == "stable")
+    unstable_n = sum(1 for item in results
+                     if model_status(metrics or {}, item[0]) == "unstable")
+    dead_n = sum(1 for item in results
+                 if model_status(metrics or {}, item[0]) == "dead")
+    print(f"\n  {dim('живых:')} {g(str(ok))}/{len(results)}   "
+          f"{g('stable')} {stable_n}   {y('unstable')} {unstable_n}   "
+          f"{r('dead')} {dead_n}")
     print()
 
 

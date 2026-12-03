@@ -102,10 +102,11 @@ class ProbeWithMetricsTest(unittest.TestCase):
 
 
 class EffectiveTpsTest(unittest.TestCase):
-    def test_uses_whole_response_time(self):
+    def test_uses_generation_window(self):
         r = {"status": "OK", "ttft": 1.0, "tts": 1.2, "total": 2.0,
              "tokens": 20, "chars": 80}
-        self.assertEqual(probe.effective_tps(r), 10.0)
+        # Ожидание первого токена не входит в окно генерации.
+        self.assertEqual(probe.effective_tps(r), 20.0)
 
     def test_matches_metrics_formula(self):
         from rb_tui import metrics
@@ -140,7 +141,7 @@ class ReadStreamTest(unittest.TestCase):
         self.assertEqual(ttft, 10.0)
         self.assertEqual(tts, 10.2)
         self.assertEqual(total, 10.9)
-        self.assertEqual(tokens, 2)  # контент-чанки, без usage промпта
+        self.assertEqual(tokens, 5)  # usage точнее числа чанков
         self.assertEqual(chars, 2)
         self.assertEqual(content, "ok")
         self.assertEqual(fp, "")

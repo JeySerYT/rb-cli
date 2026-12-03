@@ -30,7 +30,8 @@ class AddMetricTest(unittest.TestCase):
         data = metrics.add_metric({}, "m", "OK", 1.0, 2.0, 11, tts=1.5)
         entry = data["m"][0]
         self.assertEqual(entry["tts"], 1.5)
-        self.assertEqual(entry["tps"], 5.5)
+        # 11 токенов за окно генерации 2.0 - 1.0 = 1.0 с.
+        self.assertEqual(entry["tps"], 11.0)
 
     def test_no_tps_without_stream(self):
         data = metrics.add_metric({}, "m", "OK", 1.0, 2.0, 11)
@@ -78,7 +79,6 @@ class AggregatesTest(unittest.TestCase):
         ]}
         self.assertEqual(metrics.success_rate(data, "m"), 67)
         self.assertEqual(metrics.avg_ttft(data, "m"), 2.0)
-        self.assertEqual(metrics.shortest_ttft(data, "m"), 1.0)
 
     def test_empty_aggregates_are_none(self):
         self.assertIsNone(metrics.avg_ttft({}, "m"))
