@@ -3,7 +3,7 @@
 All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
-## Unreleased
+## [0.7.0-beta.2] - 2026-12-03
 
 ### Added
 
@@ -355,7 +355,8 @@ Gentle testing: the tool no longer looks like a mass API polling operation.
 - `--sync`, `--report`, `--test`.
 - TTFT measurements and metric history.
 
-[unreleased]: https://github.com/JeySerYT/rb-tui/compare/v0.6.0-beta.1...HEAD
+[unreleased]: https://github.com/JeySerYT/rb-tui/compare/v0.7.0-beta.2...HEAD
+[0.7.0-beta.2]: https://github.com/JeySerYT/rb-tui/compare/v0.7.0-beta.1...v0.7.0-beta.2
 [0.6.0-beta.1]: https://github.com/JeySerYT/rb-tui/compare/v0.5.0-beta.2...v0.6.0-beta.1
 [0.5.0-beta.2]: https://github.com/JeySerYT/rb-tui/compare/v0.5.0-beta.1...v0.5.0-beta.2
 [0.5.0-beta.1]: https://github.com/JeySerYT/rb-tui/compare/v0.4.0-beta.1...v0.5.0-beta.1

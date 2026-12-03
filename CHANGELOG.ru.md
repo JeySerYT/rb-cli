@@ -3,7 +3,7 @@
 Все значимые изменения rb-tui. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии — [Semantic Versioning](https://semver.org/lang/ru/).
 
-## Unreleased
+## [0.7.0-beta.2] - 2026-12-03
 
 ### Добавлено
 
@@ -354,7 +354,8 @@
 - `--sync`, `--report`, `--test`.
 - TTFT-замеры и история метрик.
 
-[unreleased]: https://github.com/JeySerYT/rb-tui/compare/v0.6.0-beta.1...HEAD
+[unreleased]: https://github.com/JeySerYT/rb-tui/compare/v0.7.0-beta.2...HEAD
+[0.7.0-beta.2]: https://github.com/JeySerYT/rb-tui/compare/v0.7.0-beta.1...v0.7.0-beta.2
 [0.6.0-beta.1]: https://github.com/JeySerYT/rb-tui/compare/v0.5.0-beta.2...v0.6.0-beta.1
 [0.5.0-beta.2]: https://github.com/JeySerYT/rb-tui/compare/v0.5.0-beta.1...v0.5.0-beta.2
 [0.5.0-beta.1]: https://github.com/JeySerYT/rb-tui/compare/v0.4.0-beta.1...v0.5.0-beta.1
