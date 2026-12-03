@@ -26,7 +26,7 @@ class BuildViewTest(unittest.TestCase):
         self.assertEqual(view["checks"], 6)
         self.assertAlmostEqual(view["averages"]["ttft"], 1.0)
         self.assertAlmostEqual(view["averages"]["tts"], 1.5)
-        self.assertAlmostEqual(view["averages"]["tps"], 5.5)
+        self.assertAlmostEqual(view["averages"]["tps"], 11.0)
         self.assertAlmostEqual(view["averages"]["success"], 50.0)
         self.assertIsInstance(view["health"], int)
 

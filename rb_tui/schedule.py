@@ -1,9 +1,12 @@
-"""Планировщик регулярного `rb-tui --sync` после входа в систему.
+"""Автозапуск фонового агента: Windows, Linux и macOS.
 
-Сам по себе автосинк не запускается: `auto_sync()` вызывается только из
-`--sync`. На Linux это обычно прикрывают cron или systemd-таймером, а на
-Windows никто не мешает забыть, поэтому здесь есть единая команда установки
-для всех трёх ОС.
+Агент (`rb-tui --daemon`) сам сверяет каталог и раз в `--every` секунд
+проверяет одну модель. Здесь только регистрация его в системе:
+
+- Windows - скрытый запуск через `wscript` из `HKCU\\...\\Run`, без прав
+  администратора и без окна консоли;
+- Linux - systemd user service, fallback на cron `@reboot`;
+- macOS - launchd-агент с `KeepAlive`.
 """
 
 import os
@@ -14,37 +17,58 @@ import sys
 
 from rb_tui.utils import CACHE
 
-TASK_NAME = "rb-tui-sync"
-SYSTEMD_UNIT = "rb-tui-sync"
-LAUNCHD_LABEL = "com.rb-tui.sync"
-DEFAULT_EVERY_HOURS = 6
-SCHEDULE_LOG = os.path.join(CACHE, "schedule.log")
-
-_SYNC_ARGS = ("--sync", "--probe-budget", "0")
-
-
-def sync_command():
-    """Команда, которую будет запускать планировщик.
-
-    В frozen-сборке это сам бинарник, иначе - установленный `rb-tui` или
-    `python -m rb_tui`. Пробы выключены: задача только сверяет каталог.
-    """
-    if getattr(sys, "frozen", False):
-        return [sys.executable, *_SYNC_ARGS]
-    exe = shutil.which("rb-tui")
-    if exe:
-        return [exe, *_SYNC_ARGS]
-    return [sys.executable, "-m", "rb_tui", *_SYNC_ARGS]
-
-
-# ── Windows: автозапуск при входе (HKCU Run, без прав администратора) ──
-
+TASK_NAME = "rb-tui-agent"
+SYSTEMD_UNIT = "rb-tui-agent"
+LAUNCHD_LABEL = "com.rb-tui.agent"
+DEFAULT_EVERY = 300
+DEFAULT_PROBE = 1
+AGENT_LOG = os.path.join(CACHE, "agent.log")
+WINDOWS_LAUNCHER = os.path.join(CACHE, "agent.vbs")
 WINDOWS_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
+def human_every(seconds):
+    seconds = int(seconds)
+    if seconds % 3600 == 0 and seconds >= 3600:
+        return f"{seconds // 3600} ч"
+    if seconds % 60 == 0 and seconds >= 60:
+        return f"{seconds // 60} мин"
+    return f"{seconds} с"
+
+
+def agent_command(every=DEFAULT_EVERY, probe=DEFAULT_PROBE):
+    """Команда фонового агента для текущей установки.
+
+    В frozen-сборке это сам бинарник. При запуске из исходников - тот же
+    интерпретатор и модуль: установленный `rb-tui` может быть старой версии
+    без `--daemon`, и тогда автозапуск молча ничего не делает.
+    """
+    args = ["--daemon", "--every", str(int(every)),
+            "--probe-budget", str(int(probe))]
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *args]
+    return [sys.executable, "-m", "rb_tui", *args]
+
+
+# ── Windows: скрытый автозапуск (HKCU Run, без прав администратора) ──
+
 def windows_run_value(cmd=None):
     """Командная строка для ключа Run."""
-    return subprocess.list2cmdline(cmd if cmd is not None else sync_command())
+    return subprocess.list2cmdline(cmd if cmd is not None else agent_command())
+
+
+def windows_launcher_text(cmd):
+    """VBScript, который запускает агент без окна консоли.
+
+    `sh.Run` с кодом 0 прячет окно. Кавычки внутри строки VBScript
+    удваиваются, иначе путь с пробелом ломает скрипт.
+    """
+    command = subprocess.list2cmdline(cmd).replace('"', '""')
+    return (
+        "' rb-tui: скрытый запуск фонового агента\r\n"
+        "Set sh = CreateObject(\"WScript.Shell\")\r\n"
+        f"sh.Run \"{command}\", 0, False\r\n"
+    )
 
 
 def _registry_set(value):
@@ -77,7 +101,7 @@ def _registry_delete():
         return False
 
 
-# ── Linux: systemd user timer ──
+# ── Linux: systemd user service ──
 
 def systemd_dir():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
@@ -88,23 +112,15 @@ def systemd_dir():
 def systemd_service_text(cmd):
     return (
         "[Unit]\n"
-        "Description=rb-tui catalog sync\n\n"
+        "Description=rb-tui probe agent\n"
+        "After=network-online.target\n\n"
         "[Service]\n"
-        "Type=oneshot\n"
+        "Type=simple\n"
         f"ExecStart={shlex.join(cmd)}\n"
-    )
-
-
-def systemd_timer_text(every_hours=DEFAULT_EVERY_HOURS):
-    return (
-        "[Unit]\n"
-        "Description=rb-tui catalog sync timer\n\n"
-        "[Timer]\n"
-        "OnStartupSec=2min\n"
-        f"OnUnitActiveSec={every_hours}h\n"
-        "Persistent=true\n\n"
+        "Restart=on-failure\n"
+        "RestartSec=30\n\n"
         "[Install]\n"
-        "WantedBy=timers.target\n"
+        "WantedBy=default.target\n"
     )
 
 
@@ -115,7 +131,7 @@ def _xml_escape(text):
             .replace(">", "&gt;").replace('"', "&quot;"))
 
 
-def launchd_plist_text(cmd, every_hours=DEFAULT_EVERY_HOURS):
+def launchd_plist_text(cmd):
     args = "".join(f"        <string>{_xml_escape(a)}</string>\n" for a in cmd)
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -129,9 +145,9 @@ def launchd_plist_text(cmd, every_hours=DEFAULT_EVERY_HOURS):
         f"{args}"
         "    </array>\n"
         "    <key>RunAtLoad</key><true/>\n"
-        f"    <key>StartInterval</key><integer>{every_hours * 3600}</integer>\n"
-        f"    <key>StandardOutPath</key><string>{_xml_escape(SCHEDULE_LOG)}</string>\n"
-        f"    <key>StandardErrorPath</key><string>{_xml_escape(SCHEDULE_LOG)}</string>\n"
+        "    <key>KeepAlive</key><true/>\n"
+        f"    <key>StandardOutPath</key><string>{_xml_escape(AGENT_LOG)}</string>\n"
+        f"    <key>StandardErrorPath</key><string>{_xml_escape(AGENT_LOG)}</string>\n"
         "</dict>\n"
         "</plist>\n"
     )
@@ -153,77 +169,98 @@ def _run(argv, timeout=30):
     return p.returncode == 0, out
 
 
-def _write(path, text):
+def _write(path, text, encoding="utf-8"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
+    with open(path, "w", encoding=encoding, newline="") as f:
         f.write(text)
+
+
+def _start_now(argv):
+    """Запустить агент сразу, не дожидаясь следующего входа в систему."""
+    try:
+        subprocess.Popen(argv, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+        return True
+    except Exception:
+        return False
 
 
 # ── публичное API ──
 
-def install(every_hours=DEFAULT_EVERY_HOURS, system=None):
-    """Поставить регулярный автосинк. Возвращает (успех, сообщение)."""
+def install(every=DEFAULT_EVERY, probe=DEFAULT_PROBE, system=None):
+    """Поставить агент в автозапуск. Возвращает (успех, сообщение)."""
     system = (system or sys.platform).lower()
-    hours = max(1, int(every_hours or DEFAULT_EVERY_HOURS))
-    cmd = sync_command()
+    every = max(5, int(every or DEFAULT_EVERY))
+    probe = max(0, int(probe))
+    cmd = agent_command(every, probe)
 
     if system.startswith("win"):
         try:
-            _registry_set(windows_run_value(cmd))
+            _write(WINDOWS_LAUNCHER, windows_launcher_text(cmd), encoding="utf-16")
+            _registry_set(windows_run_value(
+                ["wscript.exe", WINDOWS_LAUNCHER]))
         except OSError as e:
             return False, f"не записал автозапуск: {e}"
-        return True, (f"автозапуск при входе добавлен: "
-                      f"{subprocess.list2cmdline(cmd)}")
+        started = _start_now(["wscript.exe", WINDOWS_LAUNCHER])
+        suffix = ", агент запущен" if started else ", запустится при входе"
+        return True, (f"автозапуск добавлен: проверка каждые "
+                      f"{human_every(every)}{suffix}")
 
     if system == "darwin":
         path = launchd_plist_path()
         try:
-            _write(path, launchd_plist_text(cmd, hours))
+            _write(path, launchd_plist_text(cmd))
         except OSError as e:
             return False, f"не записал {path}: {e}"
         _run(["launchctl", "unload", path])
         ok, out = _run(["launchctl", "load", "-w", path])
-        return (True, f"launchd-агент установлен: {path}") if ok else (
+        return (True, f"launchd-агент установлен: проверка каждые "
+                      f"{human_every(every)}") if ok else (
             False, f"launchctl: {out}")
 
-    # Linux: systemd user timer, иначе cron.
-    unit_dir = systemd_dir()
-    service = os.path.join(unit_dir, f"{SYSTEMD_UNIT}.service")
-    timer = os.path.join(unit_dir, f"{SYSTEMD_UNIT}.timer")
+    # Linux: systemd user service, иначе cron.
+    service = os.path.join(systemd_dir(), f"{SYSTEMD_UNIT}.service")
     if shutil.which("systemctl"):
         try:
             _write(service, systemd_service_text(cmd))
-            _write(timer, systemd_timer_text(hours))
         except OSError as e:
-            return False, f"не записал unit-файлы: {e}"
+            return False, f"не записал unit-файл: {e}"
         _run(["systemctl", "--user", "daemon-reload"])
         ok, out = _run(["systemctl", "--user", "enable", "--now",
-                        f"{SYSTEMD_UNIT}.timer"])
+                        f"{SYSTEMD_UNIT}.service"])
         if ok:
-            return True, (f"systemd-таймер {SYSTEMD_UNIT}.timer включён "
-                          f"(каждые {hours} ч и при старте)")
+            return True, (f"systemd-сервис {SYSTEMD_UNIT}.service включён "
+                          f"(проверка каждые {human_every(every)})")
         return False, f"systemctl: {out}"
 
     cron = shutil.which("crontab")
     if not cron:
         return False, "нет ни systemctl, ни crontab: поставь задачу вручную"
-    line = f"@reboot {shlex.join(cmd)} >>{shlex.quote(SCHEDULE_LOG)} 2>&1"
+    line = f"@reboot {shlex.join(cmd)} >>{shlex.quote(AGENT_LOG)} 2>&1"
     ok, current = _run([cron, "-l"])
     lines = [ln for ln in current.splitlines() if SYSTEMD_UNIT not in ln]
     lines.append(line)
     p = subprocess.run([cron, "-"], input=("\n".join(lines) + "\n").encode(),
                        capture_output=True)
     if p.returncode == 0:
-        return True, "cron: строка @reboot добавлена"
+        return True, (f"cron: автозапуск добавлен (проверка каждые "
+                      f"{human_every(every)})")
     return False, (p.stderr or b"").decode("utf-8", "replace").strip()
 
 
 def uninstall(system=None):
-    """Убрать задачу автосинка. Возвращает (успех, сообщение)."""
+    """Убрать агент из автозапуска. Возвращает (успех, сообщение)."""
     system = (system or sys.platform).lower()
 
     if system.startswith("win"):
-        return ((True, "автозапуск при входе удалён") if _registry_delete()
+        removed = _registry_delete()
+        try:
+            os.remove(WINDOWS_LAUNCHER)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            return False, f"не удалил {WINDOWS_LAUNCHER}: {e}"
+        return ((True, "автозапуск удалён") if removed
                 else (True, "автозапуск не был установлен"))
 
     if system == "darwin":
@@ -237,42 +274,39 @@ def uninstall(system=None):
             return False, f"не удалил {path}: {e}"
         return True, f"launchd-агент удалён: {path}"
 
-    unit_dir = systemd_dir()
-    service = os.path.join(unit_dir, f"{SYSTEMD_UNIT}.service")
-    timer = os.path.join(unit_dir, f"{SYSTEMD_UNIT}.timer")
+    service = os.path.join(systemd_dir(), f"{SYSTEMD_UNIT}.service")
     removed = False
     if shutil.which("systemctl"):
         _run(["systemctl", "--user", "disable", "--now",
-              f"{SYSTEMD_UNIT}.timer"])
-    for path in (service, timer):
-        try:
-            os.remove(path)
-            removed = True
-        except FileNotFoundError:
-            pass
-        except OSError as e:
-            return False, f"не удалил {path}: {e}"
+              f"{SYSTEMD_UNIT}.service"])
+    try:
+        os.remove(service)
+        removed = True
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        return False, f"не удалил {service}: {e}"
     if shutil.which("systemctl"):
         _run(["systemctl", "--user", "daemon-reload"])
-    if removed:
-        return True, "systemd-таймер удалён"
+
     cron = shutil.which("crontab")
     if cron:
-        ok, current = _run([cron, "-l"])
+        _ok, current = _run([cron, "-l"])
         lines = [ln for ln in current.splitlines() if SYSTEMD_UNIT not in ln]
         subprocess.run([cron, "-"], input=("\n".join(lines) + "\n").encode(),
                        capture_output=True)
-        return True, "cron: строка @reboot удалена"
-    return True, "задача не была установлена"
+        removed = True
+    return ((True, "автозапуск удалён") if removed
+            else (True, "автозапуск не был установлен"))
 
 
 def status(system=None):
-    """Проверить, стоит ли задача. Возвращает (установлено, сообщение)."""
+    """Проверить автозапуск. Возвращает (установлено, сообщение)."""
     system = (system or sys.platform).lower()
 
     if system.startswith("win"):
         value = _registry_get()
-        return ((True, f"автозапуск при входе: {value}") if value
+        return ((True, f"автозапуск: {value}") if value
                 else (False, "автозапуск не установлен"))
 
     if system == "darwin":
@@ -281,12 +315,12 @@ def status(system=None):
             return True, f"launchd-агент установлен: {path}"
         return False, "launchd-агент не установлен"
 
-    timer = os.path.join(systemd_dir(), f"{SYSTEMD_UNIT}.timer")
-    if os.path.exists(timer):
-        return True, f"systemd-таймер установлен: {timer}"
+    service = os.path.join(systemd_dir(), f"{SYSTEMD_UNIT}.service")
+    if os.path.exists(service):
+        return True, f"systemd-сервис установлен: {service}"
     cron = shutil.which("crontab")
     if cron:
-        ok, current = _run([cron, "-l"])
+        _ok, current = _run([cron, "-l"])
         if any(SYSTEMD_UNIT in ln for ln in current.splitlines()):
-            return True, "cron: строка @reboot установлена"
-    return False, "задача не установлена"
+            return True, "cron: автозапуск установлен"
+    return False, "автозапуск не установлен"

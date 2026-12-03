@@ -3,6 +3,45 @@
 All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.7.0-beta.3] - 2026-12-04
+
+### Added
+
+- `--daemon --every SEC --probe-budget N`: a background agent that re-reads the
+  catalog, edits the config only when the model set changed, and probes one
+  least-recently-checked model per cycle. `--once` runs a single cycle; a
+  single-instance lock keeps two agents from overlapping.
+- The debug folder (`CACHE/debug`): JSON Lines events and errors, full
+  traceback files, secret redaction, rotation, and hooks for uncaught
+  exceptions, threads, unraisable errors, and warnings. `--debug-log [N]`,
+  `--debug-clear`, and the interactive `x` item.
+- Interactive `o` refreshes the catalog without restarting the tool.
+- Short subcommands: `rb-tui sync`, `rb-tui daemon`, `rb-tui schedule install`,
+  and the rest of `_SUBCOMMANDS`.
+- Global `--key` and `--base-url` for every command, and `-y` as an alias for
+  `--yes`.
+- Flags now reject conflicting combinations instead of silently ignoring them.
+
+### Changed
+
+- `--schedule install` now autostarts the daemon (Windows `wscript` + `Run`
+  key, Linux systemd user service, macOS launchd `KeepAlive`), not a one-shot
+  sync. Autostart from source uses the current interpreter and module.
+- Probe limits are deliberately soft while debugging: budget 50, 1-second
+  pause, 15-minute cooldown, and no daily limit (`REFORMBOSS_DAILY_BUDGET=0`).
+- The probe prompt asks for five sentences about the model, and TPS is computed
+  over the generation window (`total - TTFT`) using gateway `usage` tokens
+  when available.
+- The interactive screen is three status lines plus a compact wrapped menu;
+  the full report is shown only with `r`.
+
+### Fixed
+
+- A failed config edit in the agent no longer calls `sys.exit(1)` and kills
+  the daemon; `auto_sync` returns a boolean and the caller decides.
+- An agent autostart no longer points at an older installed binary without
+  `--daemon`.
+
 ## [0.7.0-beta.2] - 2026-12-03
 
 ### Added

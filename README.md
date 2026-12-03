@@ -175,9 +175,10 @@ Full list: `rb-tui --help`.
 | Command | What it does |
 |---|---|
 | `rb-tui --sync` | Reconcile the catalog, update the config, and check a batch |
-| `rb-tui --schedule install` | Run the sync at login (Windows autostart, Linux systemd timer, macOS launchd) |
-| `rb-tui --schedule status` | Check whether the sync is scheduled |
-| `rb-tui --schedule remove` | Remove the scheduled sync |
+| `rb-tui --daemon --every 300` | Background agent: reconcile the catalog and probe one model every 5 minutes |
+| `rb-tui --schedule install` | Autostart the agent at login (Windows `Run` key, Linux systemd user service, macOS launchd) |
+| `rb-tui --schedule status` | Check whether the agent is installed |
+| `rb-tui --schedule remove` | Remove the agent from autostart |
 | `rb-tui --report` | Catalog report |
 | `rb-tui --diff` | Diff the config against the latest backup |
 | `rb-tui --config-check` | Check JSONC, key, permissions, baseURL, and catalog |
@@ -189,7 +190,7 @@ Full list: `rb-tui --help`.
 | Command | What it does |
 |---|---|
 | `rb-tui --setup` | Key plus agent configs in one step (asks for the key if needed) |
-| `rb-tui --key <KEY>` | Key for `--setup` |
+| `rb-tui --key <KEY>` | API key for any command (overrides the config) |
 | `rb-tui --agent <TARGET\|all>` | Limit `--setup` to specific agents (repeatable) |
 | `rb-tui --dry-run` | Show the `--setup` plan without writing files |
 | `rb-tui --doctor` | Check the key, catalog, and agent configs |
@@ -226,8 +227,9 @@ Export targets:
 |---|---|
 | `rb-tui --test` | Check a batch of models |
 | `rb-tui --probe-model <model>` | Probe a single model |
-| `rb-tui --probe-budget N` | Batch size per run |
+| `rb-tui --probe-budget N` | Batch size per run (default 50; `0` skips probes) |
 | `rb-tui --probe-reset` | Clear the pause after a protection trip |
+| `rb-tui --daemon --every SEC` | Background agent; one probe per cycle (`--once` for one cycle) |
 | `rb-tui --bench <model>` | Benchmark on 3 tasks |
 | `rb-tui --compare <A> <B>` | A/B comparison of models |
 | `rb-tui --speed <model>` | Measure tokens/s |
@@ -274,11 +276,33 @@ Export targets:
 | Command | What it does |
 |---|---|
 | `rb-tui --diag` | Diagnostics for a bug report |
+| `rb-tui --debug-log [N]` | Show the debug folder and the last N records |
+| `rb-tui --debug-clear` | Clear the debug logs |
 | `rb-tui --report-bug [FILE]` | Open an Issue with the saved report |
 | `rb-tui --update-check` | Check for a new version |
 | `rb-tui --update` | Update the binary |
 | `rb-tui --uninstall` | Remove the cache, key, and binary |
 | `rb-tui --version` | Version |
+
+### Background agent and debugging
+
+`--schedule install` registers a hidden agent that runs `--daemon --every 300 --probe-budget 1`
+at login. Each cycle re-reads the catalog, edits the config only when the model set
+changed, and probes one least-recently-checked model, so the whole catalog is covered
+in a day.
+
+Every unexpected error, failed probe, and agent cycle is written to the debug folder
+(`%LOCALAPPDATA%\rb-tui\debug` on Windows, `~/.cache/...` elsewhere) as JSON Lines plus
+full traceback files. Secrets are redacted.
+
+```bash
+rb-tui --debug-log 80     # folder, size, last records
+rb-tui --debug-clear      # wipe the logs
+```
+
+While debugging, limits are deliberately soft: `REFORMBOSS_PROBE_BUDGET` (default 50),
+`REFORMBOSS_PROBE_DELAY` (default 1 s), `REFORMBOSS_COOLDOWN` (default 15 min), and
+`REFORMBOSS_DAILY_BUDGET` (default `0`, unlimited).
 
 ## Configuration
 
@@ -376,12 +400,15 @@ with sparklines and recent probes. Export: `/export.csv`,
 The ReformBoss API treats mass polling as suspicious, so rb-tui:
 
 - checks only models from the live catalog;
-- takes a batch of 10 models (`--probe-budget`) in rotation;
-- keeps a 3-second pause + random jitter;
-- limits the daily budget to 80 requests — including
-  `--bench`, `--compare`, and `--speed`;
-- stops and pauses for 6 hours on the first protection detection;
-  already collected results are kept, and untested models are not marked dead.
+- takes a batch of 50 models (`--probe-budget`) in rotation;
+- keeps a 1-second pause + random jitter (`REFORMBOSS_PROBE_DELAY`);
+- has no daily request limit by default while debugging
+  (`REFORMBOSS_DAILY_BUDGET`, `0` means unlimited);
+- stops and pauses for 15 minutes on the first protection detection
+  (`REFORMBOSS_COOLDOWN`); already collected results are kept, and untested
+  models are not marked dead;
+- the background agent probes one model per cycle, so a 5-minute interval needs
+  only 288 requests per day.
 
 ## Bug reports
 
@@ -446,23 +473,39 @@ python3 -m unittest discover -s tests -v
 
 Tests do not access the network: API, probes, and updates are mocked.
 
+The ANSI and wide-character width helper has an optional Rust implementation in
+`rust/rb_tui_rs` (PyO3). Without it, `rb_tui/textfit.py` uses the same logic in
+Python, so the build stays optional:
+
+```bash
+pip install maturin
+maturin develop --manifest-path rust/rb_tui_rs/Cargo.toml
+```
+
+The shipped binaries use the Python fallback; the Rust module is an accelerator
+for development builds.
+
 ```
 rb_tui/
 ├── cli.py              # argparse and routing
 ├── commands.py         # shared flows: probes, bench, watch
+├── agent.py            # background daemon loop
 ├── interactive.py      # menu when launched with no arguments
+├── schedule.py         # autostart: Windows Run, systemd, launchd
 ├── paths.py            # config and cache per OS
 ├── config.py           # reading and editing JSONC
 ├── probe.py            # TTFT, TTS, TPS, bench, compare
 ├── guard.py            # budget, rotation, cooldown
 ├── metrics.py          # history, statuses, anomalies
 ├── render.py           # terminal tables
+├── textfit.py          # ANSI-aware width (optional Rust backend)
 ├── dashboard.py        # HTTP server and HTML
 ├── dashboard_view.py   # dashboard view-model
 ├── alerts.py           # notifications and webhooks
 ├── export.py           # JSON, HTML, CSV
 ├── sync.py             # synchronization and rollback
 ├── update.py           # self-update
+├── debug.py            # debug folder, JSONL, tracebacks
 ├── crash.py            # crash report
 ├── console.py          # UTF-8, ANSI, pause
 └── utils.py            # colors, JSONC, atomic writes

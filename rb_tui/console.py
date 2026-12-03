@@ -3,6 +3,8 @@
 import os
 import sys
 
+from rb_tui import textfit
+
 # ENABLE_VIRTUAL_TERMINAL_PROCESSING
 _VT_FLAG = 0x0004
 _STD_HANDLES = (-11, -12)  # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
@@ -65,15 +67,37 @@ def can_color(stream=None):
         return False
 
 
+def terminal_width(default=80, minimum=40, maximum=120):
+    """Ширина терминала с разумными границами.
+
+    В пайпах `shutil.get_terminal_size` возвращает 80, и это нормально:
+    компактный экран должен помещаться и туда.
+    """
+    try:
+        import shutil
+
+        width = shutil.get_terminal_size((default, 24)).columns
+    except Exception:
+        width = default
+    return max(minimum, min(maximum, int(width or default)))
+
+
+def fit(text, limit):
+    """Обрезать строку по видимой ширине, добавив многоточие."""
+    if limit <= 0:
+        return ""
+    return textfit.truncate(text, limit)
+
+
 def clear_screen():
-    """Очистить экран, если это терминал с поддержкой ANSI.
+    """Очистить экран и историю прокрутки, если это живой терминал.
 
     В пайпах и CI ничего не делаем: там очистка только мусорит в логах.
     """
     if not can_color() or not _ANSI_OK:
         return False
     try:
-        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.write("\033[2J\033[3J\033[H")
         sys.stdout.flush()
         return True
     except (OSError, ValueError):

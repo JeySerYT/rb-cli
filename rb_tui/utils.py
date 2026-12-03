@@ -265,13 +265,6 @@ def prune_backups(days=30, dry_run=False):
     return removed
 
 
-def backup_count():
-    """Сколько бэкапов существует."""
-    prefix = backup_prefix()
-    directory = os.path.dirname(CONFIG) or "."
-    return len([f for f in os.listdir(directory) if f.startswith(prefix)])
-
-
 # ── fzf ──
 
 def fzf_multi(items, header, prompt):

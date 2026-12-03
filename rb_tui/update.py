@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from rb_tui import __version__
+from rb_tui import __version__, debug
 from rb_tui.utils import check_url
 
 DEFAULT_REPO = "JeySerYT/rb-tui"
@@ -227,6 +227,7 @@ def check_cached(ttl=None, timeout=CHECK_TIMEOUT):
         latest, _, _ = fetch_latest(timeout=timeout)
     except UpdateError as e:
         # Неудачу тоже кешируем: иначе каждый офлайн-запуск ждёт таймаут.
+        debug.warn("update", "проверка обновления не удалась", exc=str(e))
         same_version = data.get("current") == __version__
         _save_cache(path, {
             "checked_at": time.time(),

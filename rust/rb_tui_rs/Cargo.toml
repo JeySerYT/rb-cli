@@ -1,0 +1,13 @@
+[package]
+name = "rb_tui_rs"
+version = "0.1.0"
+edition = "2021"
+description = "Optional Rust accelerator for rb-tui text layout"
+license = "MIT"
+
+[lib]
+name = "rb_tui_rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module"] }

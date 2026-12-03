@@ -15,6 +15,7 @@ import random
 import time
 from datetime import datetime
 
+from rb_tui import debug
 from rb_tui.utils import CACHE, atomic_write
 
 PROBE_STATE = os.path.join(CACHE, "probe-state.json")
@@ -35,10 +36,13 @@ def _env_int(name, default):
 
 
 # ── настройки (можно переопределить переменными окружения) ──
-DEFAULT_BUDGET = _env_int("REFORMBOSS_PROBE_BUDGET", 10)
-DEFAULT_DELAY = _env_float("REFORMBOSS_PROBE_DELAY", 3.0)
-DEFAULT_COOLDOWN = _env_int("REFORMBOSS_COOLDOWN", 6 * 3600)
-DEFAULT_DAILY_BUDGET = _env_int("REFORMBOSS_DAILY_BUDGET", 80)
+# Пока идёт отладка, лимиты мягкие: 50 моделей за прогон, пауза 1 секунда,
+# суточный лимит выключен (0 = без лимита). Если API действительно начнёт
+# блокировать, cooldown всё равно сработает.
+DEFAULT_BUDGET = _env_int("REFORMBOSS_PROBE_BUDGET", 50)
+DEFAULT_DELAY = _env_float("REFORMBOSS_PROBE_DELAY", 1.0)
+DEFAULT_COOLDOWN = _env_int("REFORMBOSS_COOLDOWN", 15 * 60)
+DEFAULT_DAILY_BUDGET = _env_int("REFORMBOSS_DAILY_BUDGET", 0)
 
 
 def _today():
@@ -62,7 +66,10 @@ def load_state():
     try:
         with open(PROBE_STATE, encoding="utf-8") as f:
             state = json.load(f)
-    except Exception:
+    except FileNotFoundError:
+        state = _empty_state()
+    except Exception as e:
+        debug.error("guard", "не прочитал probe-state.json", exc=e)
         state = _empty_state()
     base = _empty_state()
     base.update(state)
@@ -72,7 +79,10 @@ def load_state():
 
 
 def save_state(state):
-    atomic_write(PROBE_STATE, json.dumps(state, ensure_ascii=False, indent=2))
+    try:
+        atomic_write(PROBE_STATE, json.dumps(state, ensure_ascii=False, indent=2))
+    except OSError as e:
+        debug.error("guard", "не записал probe-state.json", exc=e)
 
 
 def cooldown_remaining(state=None):
@@ -90,7 +100,7 @@ def human_left(seconds):
 
 
 def set_cooldown(seconds=None, reason=""):
-    """Заблокировать пробы на N секунд (по умолчанию 6 часов)."""
+    """Заблокировать пробы на N секунд (по умолчанию 15 минут)."""
     seconds = DEFAULT_COOLDOWN if seconds is None else seconds
     state = load_state()
     state["cooldown_until"] = time.time() + seconds
@@ -125,8 +135,16 @@ def daily_used(state=None):
     return int(state.get("day_probes", 0))
 
 
+def daily_budget():
+    """Суточный лимит проб; 0 - без лимита (режим отладки)."""
+    return max(0, int(DEFAULT_DAILY_BUDGET))
+
+
 def daily_remaining(state=None):
-    return max(0, DEFAULT_DAILY_BUDGET - daily_used(state))
+    budget = daily_budget()
+    if budget <= 0:
+        return 10 ** 9
+    return max(0, budget - daily_used(state))
 
 
 def clamp_budget(budget):
@@ -207,7 +225,3 @@ def reserve(count, models=None):
 def jitter(delay):
     """Небольшой разброс паузы, чтобы запросы не шли строго по метроному."""
     return delay + random.uniform(0, max(0.3, delay * 0.4))
-
-
-def stamp():
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")

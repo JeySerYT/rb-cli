@@ -75,11 +75,6 @@ def _scan_balanced(raw, open_idx):
     return None
 
 
-def _scan_object_end(raw, open_idx):
-    """Индекс закрывающей скобки для объекта, начинающегося с open_idx."""
-    return _scan_balanced(raw, open_idx)
-
-
 def _find_key_open(raw, key):
     """Позиция '{' после ключа, игнорируя строки и комментарии."""
     needle = '"' + key + '"'

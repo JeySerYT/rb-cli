@@ -17,7 +17,7 @@ import urllib.parse
 import webbrowser
 from datetime import datetime
 
-from rb_tui import __version__
+from rb_tui import __version__, debug
 from rb_tui.utils import CACHE
 
 TEMPLATE = "bug_report.md"
@@ -282,6 +282,10 @@ def install():
             previous(exc_type, exc, tb)
             return
         try:
+            debug.error("crash", f"{exc_type.__name__}: {exc}", exc=exc, tb=tb)
+        except Exception:
+            pass
+        try:
             handle(exc_type, exc, tb)
         except Exception:
             previous(exc_type, exc, tb)
@@ -291,6 +295,12 @@ def install():
             if previous_thread:
                 previous_thread(args)
             return
+        try:
+            debug.error("thread", f"{args.exc_type.__name__}: {args.exc_value}",
+                        exc=args.exc_value, tb=args.exc_traceback,
+                        thread=getattr(args.thread, "name", ""))
+        except Exception:
+            pass
         try:
             handle(args.exc_type, args.exc_value, args.exc_traceback)
         except Exception:

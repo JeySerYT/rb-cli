@@ -16,11 +16,11 @@ class RenderMenuTest(unittest.TestCase):
                 ("Инструменты", "c", "проверка конфига"),
             ])
         text = out.getvalue()
-        self.assertIn("Каталог", text)
-        self.assertIn("Инструменты", text)
-        self.assertIn("1   добавить", text)
-        self.assertIn("c   проверка конфига", text)
+        self.assertIn("1 добавить", text)
+        self.assertIn("c проверка конфига", text)
         self.assertIn("q - выход", text)
+        # Группы не печатаются заголовками: меню должно быть в несколько строк.
+        self.assertNotIn("Инструменты\n", text)
 
 
 class RenderHomeTest(unittest.TestCase):
