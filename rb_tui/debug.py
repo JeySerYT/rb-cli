@@ -234,7 +234,7 @@ def install():
     previous = sys.excepthook
 
     def hook(exc_type, exc, tb):
-        if issubclass(exc_type, (SystemExit, KeyboardInterrupt)):
+        if issubclass(exc_type, (SystemExit, KeyboardInterrupt, BrokenPipeError)):
             previous(exc_type, exc, tb)
             return
         try:
