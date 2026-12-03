@@ -70,3 +70,14 @@ jobs:
         run: |
           rb-tui --version
           rb-tui --help > /dev/null
+
+  rust:
+    # Крейт не входит в релизную сборку, но лежит в репозитории: без проверки
+    # протухшие зависимости (и Dependabot-алерты) замечаются с опозданием.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: cargo check
+        working-directory: rust/rb_tui_rs
+        run: cargo check --locked
