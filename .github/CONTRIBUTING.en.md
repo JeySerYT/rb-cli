@@ -57,8 +57,8 @@ mocks. If you add behavior, add a test that fails without the change.
 ## Security
 
 Don't open a public issue about a vulnerability. The instructions are in
-[SECURITY.md](SECURITY.md).
+[SECURITY.en.md](SECURITY.en.md).
 
 ## Code of conduct
 
-By participating in the project, you agree to the [code of conduct](CODE_OF_CONDUCT.md).
+By participating in the project, you agree to the [code of conduct](CODE_OF_CONDUCT.en.md).
