@@ -9,8 +9,9 @@ from rb_tui import __version__
 from rb_tui import agents, catalog, console, crash, guard, interactive, paths, utils
 from rb_tui import commands
 from rb_tui.alerts import (
-    build_webhook_payload, notify_anomalies, notify_hint, notify_new_models,
-    notify_stable_to_dead, send_webhook, test_notify, webhook_format,
+    build_webhook_payload, console_alert, notify_anomalies, notify_hint,
+    notify_new_models, notify_stable_to_dead, send_webhook, test_notify,
+    webhook_format,
 )
 from rb_tui.api import api_key
 from rb_tui.config import config_check, diff_with_last_backup, load_config
@@ -93,6 +94,11 @@ def _build_parser():
                         help="Удалить историю метрик старше N дней (по умолч. 90)")
     parser.add_argument("--test-notify", action="store_true",
                         help="Проверить desktop-уведомления")
+    parser.add_argument("--schedule", choices=("install", "status", "remove"),
+                        default=None, metavar="ACTION",
+                        help="Планировщик автосинка: install, status, remove")
+    parser.add_argument("--schedule-every", type=int, default=6, metavar="HOURS",
+                        help="С --schedule install: интервал в часах (по умолч. 6)")
     parser.add_argument("--fuzzy", type=str, default=None, metavar="QUERY",
                         help="Поиск/рекомендация модели")
     parser.add_argument("--filter", type=str, default=None, metavar="TAG",
@@ -276,9 +282,28 @@ def main():
         return
 
     if args.test_notify:
-        ok = test_notify()
-        print(g("  уведомление отправлено") if ok
-              else r(f"  не удалось: {notify_hint()}"))
+        report = test_notify()
+        if report["ok"]:
+            print(g(f"  уведомление показано: {report['detail']}"))
+        else:
+            print(r(f"  уведомление НЕ показано: {report['detail']}"))
+            console_alert("rb-tui: проверка уведомлений",
+                          "Если ты это видишь - desktop-уведомления не работают.")
+            print(f"  что проверить: {notify_hint()}")
+            sys.exit(1)
+        return
+
+    if args.schedule:
+        from rb_tui import schedule as sched
+        if args.schedule == "install":
+            ok, msg = sched.install(args.schedule_every)
+        elif args.schedule == "remove":
+            ok, msg = sched.uninstall()
+        else:
+            ok, msg = sched.status()
+        print(g(f"  {msg}") if ok else r(f"  {msg}"))
+        if not ok and args.schedule != "status":
+            sys.exit(1)
         return
 
     if args.list_agents:
@@ -556,7 +581,11 @@ def main():
     # ── --sync ──
     if args.sync:
         _require_key(key)
-        auto_sync(new, gone, live)
+        auto_sync(new, gone, live, source_meta=source_meta)
+        if args.probe_budget == 0:
+            notify_new_models(new)
+            log_auto(f"sync: каталог={len(live)}, пробы пропущены")
+            return
         results, _throttled = commands.run_probe_cycle(
             base, key, live, budget=args.probe_budget, progress=True)
         if results is None:

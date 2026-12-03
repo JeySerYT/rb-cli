@@ -39,6 +39,18 @@ class SyncTest(unittest.TestCase):
         kwargs = sync.apply_edits.call_args.kwargs
         self.assertEqual(kwargs["adds"], ["new"])
 
+    def test_missing_models_pruned_after_days(self):
+        with open(self.missing, "w", encoding="utf-8") as f:
+            json.dump({"gone": {"count": 1, "since": "2020-01-01"}}, f)
+        sync.auto_sync([], ["gone"], ["alive"])
+        kwargs = sync.apply_edits.call_args.kwargs
+        self.assertEqual(kwargs["comment_out"], ["gone"])
+
+    def test_recent_missing_is_not_pruned(self):
+        # Модель пропала только что: трёх дней ещё не прошло.
+        sync.auto_sync([], ["gone"], ["alive"])
+        sync.apply_edits.assert_not_called()
+
     def test_missing_models_pruned_after_threshold(self):
         with mock.patch.dict(os.environ, {"REFORMBOSS_PRUNE_AFTER": "2"}):
             sync.auto_sync([], ["gone"], ["alive"])
@@ -49,6 +61,24 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(kwargs["comment_out"], ["gone"])
         with open(self.missing, encoding="utf-8") as f:
             self.assertNotIn("gone", json.load(f))
+
+    def test_stale_ide_cache_skips_config_edits(self):
+        meta = {"source": "ide", "age_seconds": 90 * 3600}
+        sync.auto_sync(["new"], ["gone"], ["new"], source_meta=meta)
+        sync.apply_edits.assert_not_called()
+
+    def test_fresh_ide_cache_still_syncs(self):
+        meta = {"source": "ide", "age_seconds": 3600}
+        sync.auto_sync(["new"], [], ["new"], source_meta=meta)
+        sync.apply_edits.assert_called_once()
+
+    def test_failed_edit_keeps_missing_counters(self):
+        # Неудачная правка не должна приближать удаление моделей.
+        sync.apply_edits.return_value = (False, "boom")
+        with mock.patch.dict(os.environ, {"REFORMBOSS_PRUNE_AFTER": "1"}):
+            with self.assertRaises(SystemExit):
+                sync.auto_sync([], ["gone"], ["alive"])
+        self.assertFalse(os.path.exists(self.missing))
 
     def test_rollback_restores_last_valid_backup(self):
         config_path = os.path.join(self.tmp.name, "opencode.json")

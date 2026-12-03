@@ -9,6 +9,16 @@ from rb_tui import guard
 from rb_tui.utils import check_url
 
 
+def _stderr_isatty():
+    """Живой ли stderr. Без этого \r-прогресс мусорит в пайпах и CI."""
+    import sys
+
+    try:
+        return bool(sys.stderr and sys.stderr.isatty())
+    except Exception:
+        return False
+
+
 # Ошибки, означающие «API заметил зондирование / лимит ключа», а не смерть модели.
 THROTTLE_WORDS = (
     "catalog_probe_detected",
@@ -76,6 +86,9 @@ def probe_all(base, key, models, delay=None, budget=None, progress=False):
 
     results = []
     total = len(models)
+    # Прогресс с \r имеет смысл только в живом терминале: в пайпе и CI он
+    # оставляет мусор из пробелов и стёртых строк.
+    progress = bool(progress) and _stderr_isatty()
     for i, m in enumerate(models):
         status, ttft, tts, tot, tokens, fp, msg = probe_with_metrics(base, key, m)
         if status == "THROTTLE":

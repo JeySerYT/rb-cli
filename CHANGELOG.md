@@ -9,6 +9,12 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 - `install.sh` falls back to the Intel macOS build under Rosetta when the Apple
   Silicon archive is missing from the release, and says so.
+- `--schedule install|status|remove`: run the sync at login. Windows uses an
+  `HKCU\...\Run` entry without admin rights, Linux a systemd user timer (cron
+  fallback), macOS launchd. Before this the sync only ran on a manual `--sync`,
+  so the Windows config could only grow.
+- `--test-notify` now verifies that the toast was actually shown and exits 1
+  when Windows drops it.
 
 ### Changed
 
@@ -16,6 +22,15 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   `release-macos.yml` and appends its archives to the finished release, and
   `release-macos-backfill.yml` retries every 6 hours while a macOS archive is
   missing. macOS tests run on `main` instead of gating every pull request.
+- `--stats` and the home screen no longer present probe history as the catalog:
+  the history count is labelled, the health score is broken down by
+  status/success/TTFT/TPS, and stale config entries are counted.
+- The interactive mode clears the screen, shows a compact header, and waits for
+  Enter after an action instead of reprinting the full report and menu.
+- The sync removes models missing for more than 3 days
+  (`REFORMBOSS_PRUNE_AFTER_DAYS`) instead of after three runs; counters are
+  saved only after a successful edit; a stale IDE cache no longer removes live
+  models.
 
 ## [0.7.0-beta.1] - 2026-12-02
 
