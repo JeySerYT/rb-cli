@@ -428,34 +428,105 @@ def find_anomalies(metrics, threshold=1.5, min_delta=0.3):
     return anomalies
 
 
+def _model_health(metrics, model_id):
+    """Вклад одной модели в health score: 0-100."""
+    score = 0
+    status = model_status(metrics, model_id)
+    if status == "stable":
+        score += 40
+    elif status == "unstable":
+        score += 15
+    score += (success_rate(metrics, model_id) or 0) * 0.3
+    avg_t = avg_ttft(metrics, model_id)
+    if avg_t is not None:
+        if avg_t < 1:
+            score += 20
+        elif avg_t < 3:
+            score += 15
+        elif avg_t < 5:
+            score += 8
+    avg_p = avg_tps(metrics, model_id)
+    if avg_p is not None:
+        if avg_p >= 20:
+            score += 10
+        elif avg_p >= 10:
+            score += 5
+    return min(score, 100)
+
+
 def health_score(metrics):
-    """Общий health score провайдера: 0-100."""
+    """Общий health score провайдера: 0-100.
+
+    Среднее по моделям в истории проверок, а не по каталогу: непроверенная
+    модель не тянет оценку вниз, но и не считается здоровой.
+    """
     models = list(metrics.keys())
     if not models:
         return 50
-    scores = []
+    return round(sum(_model_health(metrics, m) for m in models) / len(models))
+
+
+def health_breakdown(metrics):
+    """Разложить health score на слагаемые, чтобы цифра была объяснимой.
+
+    Возвращает score, число моделей истории, счётчики статусов и средние
+    вклады: статус (до 40), success rate (до 30), TTFT (до 20), TPS (до 10).
+    """
+    models = list(metrics.keys())
+    if not models:
+        return {
+            "score": 50, "models": 0, "stable": 0, "unstable": 0,
+            "dead": 0, "unknown": 0, "status": 0.0, "success": 0.0,
+            "ttft": 0.0, "tps": 0.0, "worst": None, "best": None,
+        }
+
+    counts = {"stable": 0, "unstable": 0, "dead": 0, "unknown": 0}
+    sums = {"status": 0.0, "success": 0.0, "ttft": 0.0, "tps": 0.0}
+    worst = best = None
+
     for mid in models:
-        s = 0
-        st = model_status(metrics, mid)
-        if st == "stable":
-            s += 40
-        elif st == "unstable":
-            s += 15
-        rate = success_rate(metrics, mid) or 0
-        s += rate * 0.3
+        status = model_status(metrics, mid)
+        counts[status] = counts.get(status, 0) + 1
+        s_status = 40 if status == "stable" else (15 if status == "unstable" else 0)
+        s_success = (success_rate(metrics, mid) or 0) * 0.3
         avg_t = avg_ttft(metrics, mid)
-        if avg_t is not None:
-            if avg_t < 1:
-                s += 20
-            elif avg_t < 3:
-                s += 15
-            elif avg_t < 5:
-                s += 8
+        if avg_t is None:
+            s_ttft = 0
+        elif avg_t < 1:
+            s_ttft = 20
+        elif avg_t < 3:
+            s_ttft = 15
+        elif avg_t < 5:
+            s_ttft = 8
+        else:
+            s_ttft = 0
         avg_p = avg_tps(metrics, mid)
-        if avg_p is not None:
-            if avg_p >= 20:
-                s += 10
-            elif avg_p >= 10:
-                s += 5
-        scores.append(min(s, 100))
-    return round(sum(scores) / len(scores))
+        s_tps = 0 if avg_p is None else (10 if avg_p >= 20 else (5 if avg_p >= 10 else 0))
+
+        sums["status"] += s_status
+        sums["success"] += s_success
+        sums["ttft"] += s_ttft
+        sums["tps"] += s_tps
+
+        total = round(s_status + s_success + s_ttft + s_tps, 1)
+        if worst is None or total < worst[1]:
+            worst = (mid, total)
+        if best is None or total > best[1]:
+            best = (mid, total)
+
+    n = len(models)
+    return {
+        "score": round((sums["status"] + sums["success"] + sums["ttft"]
+                        + sums["tps"]) / n),
+        "models": n,
+        "stable": counts["stable"],
+        "unstable": counts["unstable"],
+        "dead": counts["dead"],
+        "unknown": counts["unknown"],
+        "status": round(sums["status"] / n, 1),
+        "success": round(sums["success"] / n, 1),
+        "ttft": round(sums["ttft"] / n, 1),
+        "tps": round(sums["tps"] / n, 1),
+        "worst": worst,
+        "best": best,
+    }

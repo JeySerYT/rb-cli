@@ -104,7 +104,8 @@ class AlertsTest(unittest.TestCase):
 
 class DesktopNotifyTest(unittest.TestCase):
     def test_dispatch_by_os(self):
-        with mock.patch.object(alerts, "_notify_windows", return_value=True) as win, \
+        report = {"ok": True, "channel": "x", "detail": ""}
+        with mock.patch.object(alerts, "_notify_windows_report", return_value=report) as win, \
                 mock.patch.object(alerts, "_notify_macos", return_value=True) as mac, \
                 mock.patch.object(alerts, "_notify_linux", return_value=True) as lin:
             alerts.desktop_notify("t", "m", system="Windows")
@@ -132,11 +133,59 @@ class DesktopNotifyTest(unittest.TestCase):
 
     def test_windows_passes_text_via_env(self):
         with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
-                mock.patch.object(alerts, "_run", return_value=True) as run:
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DELIVERED")) as run:
             alerts._notify_windows("Заголовок", "Текст", "normal")
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["RB_TUI_NOTIFY_TITLE"], "Заголовок")
         self.assertEqual(env["RB_TUI_NOTIFY_MESSAGE"], "Текст")
+
+    def test_windows_reports_delivered(self):
+        with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DELIVERED")):
+            report = alerts.desktop_notify_report("t", "m", system="Windows")
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["channel"], "toast")
+
+    def test_windows_dropped_toast_is_not_success(self):
+        # Главный баг: Show() без ошибки, но Windows тост выбросил.
+        with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DROPPED")):
+            report = alerts.desktop_notify_report("t", "m", system="Windows")
+        self.assertFalse(report["ok"])
+        self.assertIn("не подтвердил", report["detail"])
+
+    def test_windows_disabled_skips_subprocess(self):
+        with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=True), \
+                mock.patch.object(alerts, "_run_capture") as run:
+            report = alerts.desktop_notify_report("t", "m", system="Windows")
+        run.assert_not_called()
+        self.assertFalse(report["ok"])
+        self.assertIn("выключены", report["detail"])
+
+    def test_failed_desktop_notify_prints_console_fallback(self):
+        report = {"ok": False, "channel": "none", "detail": "нет"}
+        with mock.patch.object(alerts, "desktop_notify_report", return_value=report), \
+                mock.patch.object(alerts, "console_alert") as alert:
+            self.assertFalse(alerts.desktop_notify("Тема", "Текст"))
+        alert.assert_called_once_with("Тема", "Текст")
+
+    def test_test_notify_returns_report(self):
+        with mock.patch.object(alerts, "desktop_notify_report",
+                               return_value={"ok": True, "channel": "toast",
+                                             "detail": "тост показан"}):
+            report = alerts.test_notify()
+        self.assertTrue(report["ok"])
 
 
 if __name__ == "__main__":

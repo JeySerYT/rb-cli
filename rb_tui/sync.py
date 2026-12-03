@@ -61,14 +61,54 @@ def log_auto(msg):
     print(line)
 
 
-def auto_sync(new, gone, live):
+STALE_CACHE_HOURS = 24
+
+
+def _cache_is_stale(source_meta):
+    """Каталог из IDE-кеша старше суток - верить ему нельзя.
+
+    Иначе устаревший кеш показывает живые модели как «пропавшие», и автосинк
+    комментирует их в конфиге.
+    """
+    if not source_meta or source_meta.get("source") != "ide":
+        return False
+    age = source_meta.get("age_seconds")
+    return age is not None and age > STALE_CACHE_HOURS * 3600
+
+
+def _prune_days():
+    """Сколько дней модель должна отсутствовать, чтобы её убрали."""
     try:
-        prune_after = max(1, int(os.environ.get("REFORMBOSS_PRUNE_AFTER", "3")))
+        return max(1, int(os.environ.get("REFORMBOSS_PRUNE_AFTER_DAYS", "3")))
     except ValueError:
-        prune_after = 3
+        return 3
+
+
+def _missing_days(item, today):
+    """Сколько дней модель числится пропавшей."""
+    try:
+        since = datetime.strptime(item.get("since", ""), "%Y-%m-%d").date()
+    except (TypeError, ValueError, AttributeError):
+        return 0
+    return (today - since).days
+
+
+def auto_sync(new, gone, live, source_meta=None):
+    prune_days = _prune_days()
+    # Старый счётчик запусков оставлен для совместимости, но по умолчанию
+    # удаление считается по дням: три ручных запуска подряд не должны
+    # вычищать конфиг.
+    legacy_runs = os.environ.get("REFORMBOSS_PRUNE_AFTER")
+
+    if _cache_is_stale(source_meta):
+        hours = int((source_meta or {}).get("age_seconds", 0) // 3600)
+        log_auto(f"sync: IDE-кеш устарел ({hours} ч), правки пропущены "
+                 f"(каталог={len(live)})")
+        return
 
     missing = load_missing()
-    today = datetime.now().strftime("%Y-%m-%d")
+    today_date = datetime.now().date()
+    today = today_date.strftime("%Y-%m-%d")
 
     for mid in live:
         missing.pop(mid, None)
@@ -77,25 +117,37 @@ def auto_sync(new, gone, live):
         item = missing.get(mid)
         if isinstance(item, dict):
             item["count"] = int(item.get("count", 0)) + 1
+            item.setdefault("since", today)
         else:
             missing[mid] = {"count": 1, "since": today}
 
     known = set(live) | set(gone)
     missing = {m: v for m, v in missing.items() if m in known}
 
-    to_prune = [m for m, v in missing.items()
-                if isinstance(v, dict) and int(v.get("count", 0)) >= prune_after]
-
-    save_missing(missing)
+    to_prune = []
+    for mid, item in missing.items():
+        if not isinstance(item, dict):
+            continue
+        if _missing_days(item, today_date) >= prune_days:
+            to_prune.append(mid)
+        elif legacy_runs:
+            try:
+                if int(item.get("count", 0)) >= max(1, int(legacy_runs)):
+                    to_prune.append(mid)
+            except ValueError:
+                pass
 
     if not new and not to_prune:
-        tail = f", пропало={len(gone)} (ждут {prune_after})" if gone else ""
+        save_missing(missing)
+        tail = f", пропало={len(gone)} (ждут {prune_days} дн)" if gone else ""
         log_auto(f"sync: каталог={len(live)}, новых нет{tail}")
         return
 
     date = datetime.now().strftime("%d.%m.%Y")
     ok, msg = apply_edits(adds=new, comment_out=to_prune, deletes=[], note_date=date)
     if ok:
+        # Счётчики сохраняем только после успешной правки: иначе неудачный
+        # прогон приближает удаление моделей, которые никуда не пропадали.
         for mid in to_prune:
             missing.pop(mid, None)
         save_missing(missing)
@@ -103,7 +155,7 @@ def auto_sync(new, gone, live):
         if gone:
             parts.append(f"пропало={len(gone)}")
         if to_prune:
-            parts.append(f"удалено={len(to_prune)}")
+            parts.append(f"закомментировано={len(to_prune)}")
         parts.append(f"бэкап={msg}")
         log_auto("sync: " + ", ".join(parts))
         if to_prune:

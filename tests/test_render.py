@@ -20,7 +20,7 @@ class RenderMenuTest(unittest.TestCase):
         self.assertIn("Инструменты", text)
         self.assertIn("1   добавить", text)
         self.assertIn("c   проверка конфига", text)
-        self.assertIn("q — выход", text)
+        self.assertIn("q - выход", text)
 
 
 class RenderHomeTest(unittest.TestCase):

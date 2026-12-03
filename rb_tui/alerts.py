@@ -19,11 +19,22 @@ DEDUP_HOURS = 12
 
 
 def _run(cmd, timeout=5, env=None):
+    ok, _out = _run_capture(cmd, timeout=timeout, env=env)
+    return ok
+
+
+def _run_capture(cmd, timeout=5, env=None):
+    """Запустить команду и вернуть (успех, stdout как текст).
+
+    Кодировку не угадываем: нам нужен только ASCII-маркер в выводе, поэтому
+    остальное декодируем с заменами и не падаем на cp866/cp1251.
+    """
     try:
         p = subprocess.run(cmd, timeout=timeout, capture_output=True, env=env)
-        return p.returncode == 0
     except Exception:
-        return False
+        return False, ""
+    out = (p.stdout or b"").decode("utf-8", "replace")
+    return p.returncode == 0, out
 
 
 def _notify_linux(title, message, urgency):
@@ -46,59 +57,140 @@ def _notify_macos(title, message, urgency):
 
 _TOAST_SCRIPT = (
     "$ErrorActionPreference = 'Stop'\n"
+    "try {\n"
     "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
     "ContentType = WindowsRuntime] | Out-Null\n"
     "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, "
     "ContentType = WindowsRuntime] | Out-Null\n"
+    "$app = 'rb-tui'\n"
     "$xml = New-Object Windows.Data.Xml.Dom.XmlDocument\n"
     "$title = [System.Security.SecurityElement]::Escape($env:RB_TUI_NOTIFY_TITLE)\n"
     "$text = [System.Security.SecurityElement]::Escape($env:RB_TUI_NOTIFY_MESSAGE)\n"
     "$xml.LoadXml('<toast><visual><binding template=\"ToastText02\"><text id=\"1\">' + "
     "$title + '</text><text id=\"2\">' + $text + '</text></binding></visual></toast>')\n"
     "$toast = New-Object Windows.UI.Notifications.ToastNotification $xml\n"
-    "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
-    "'rb-tui').Show($toast)\n"
+    "$manager = [Windows.UI.Notifications.ToastNotificationManager]\n"
+    "$before = 0\n"
+    "try { $before = @($manager::History.GetHistory($app)).Count } catch { }\n"
+    "$manager::CreateToastNotifier($app).Show($toast)\n"
+    "Start-Sleep -Milliseconds 700\n"
+    "$after = 0\n"
+    "try { $after = @($manager::History.GetHistory($app)).Count } catch { }\n"
+    "if ($after -gt $before) { 'RB_TUI_TOAST=DELIVERED' }\n"
+    "else { 'RB_TUI_TOAST=DROPPED' }\n"
+    "} catch { 'RB_TUI_TOAST=ERROR ' + $_.Exception.Message }\n"
+)
+
+# Настройки, при которых Windows гарантированно выбрасывает тост.
+_NOTIFY_OFF_KEYS = (
+    (r"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled"),
+    (r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings",
+     "NOC_GLOBAL_SETTING_TOASTS_ENABLED"),
 )
 
 
-def _notify_windows(title, message, urgency):
+def windows_notifications_disabled():
+    """True, если пользователь выключил уведомления в настройках Windows."""
+    try:
+        import winreg
+    except ImportError:
+        return False
+    for path, name in _NOTIFY_OFF_KEYS:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                value, _kind = winreg.QueryValueEx(key, name)
+        except OSError:
+            continue
+        try:
+            if int(value) == 0:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+def _windows_report(title, message, urgency):
+    """Показать тост и проверить, что Windows его действительно принял."""
     exe = shutil.which("powershell") or shutil.which("pwsh")
     if not exe:
-        return False
+        return {"ok": False, "channel": "none",
+                "detail": "PowerShell не найден"}
+    if windows_notifications_disabled():
+        return {"ok": False, "channel": "none",
+                "detail": "уведомления Windows выключены в настройках"}
     env = dict(os.environ)
     env["RB_TUI_NOTIFY_TITLE"] = title
     env["RB_TUI_NOTIFY_MESSAGE"] = message
-    return _run(
+    ok, out = _run_capture(
         [exe, "-NoProfile", "-NonInteractive", "-Command", _TOAST_SCRIPT],
         timeout=10, env=env,
     )
+    if "RB_TUI_TOAST=DELIVERED" in out:
+        return {"ok": True, "channel": "toast", "detail": "тост показан"}
+    if "RB_TUI_TOAST=ERROR" in out:
+        detail = out.split("RB_TUI_TOAST=ERROR", 1)[1].strip().splitlines()
+        return {"ok": False, "channel": "none",
+                "detail": detail[0] if detail else "ошибка PowerShell"}
+    return {"ok": False, "channel": "none",
+            "detail": "Windows не подтвердил показ тоста"}
+
+
+def _notify_windows(title, message, urgency):
+    return _windows_report(title, message, urgency)["ok"]
+
+
+def _notify_windows_report(title, message, urgency):
+    return _windows_report(title, message, urgency)
+
+
+def desktop_notify_report(title, message, urgency="normal", system=None):
+    """Как desktop_notify, но с причиной: {"ok", "channel", "detail"}."""
+    name = (system or platform.system()).lower()
+    if name == "windows":
+        return _notify_windows_report(title, message, urgency)
+    if name == "darwin":
+        ok = _notify_macos(title, message, urgency)
+        return {"ok": ok, "channel": "osascript" if ok else "none",
+                "detail": "уведомление показано" if ok else "osascript недоступен"}
+    ok = _notify_linux(title, message, urgency)
+    return {"ok": ok, "channel": "notify-send" if ok else "none",
+            "detail": "уведомление показано" if ok else "notify-send недоступен"}
+
+
+def console_alert(title, message):
+    """Резервный канал: одна строка в консоль."""
+    text = " ".join(str(message).split())
+    print(f"  [алерт] {title}: {text}", flush=True)
 
 
 def desktop_notify(title, message, urgency="normal", system=None):
-    """Desktop-уведомление средствами текущей ОС. True при успехе."""
-    name = (system or platform.system()).lower()
-    if name == "windows":
-        return _notify_windows(title, message, urgency)
-    if name == "darwin":
-        return _notify_macos(title, message, urgency)
-    return _notify_linux(title, message, urgency)
+    """Desktop-уведомление средствами текущей ОС. True при успехе.
+
+    Если ОС не подтвердила показ, дублируем строкой в консоль: терять алерт
+    молча хуже, чем показать его некрасиво.
+    """
+    report = desktop_notify_report(title, message, urgency, system=system)
+    if not report["ok"]:
+        console_alert(title, message)
+    return report["ok"]
 
 
 def notify_hint(system=None):
     """Что проверить, если уведомление не ушло."""
     name = (system or platform.system()).lower()
     if name == "windows":
-        return "проверь уведомления Windows и доступность PowerShell"
+        return ("Параметры → Система → Уведомления: включи уведомления и выключи "
+                "«Не беспокоить», проверь доступность PowerShell")
     if name == "darwin":
         return "разреши уведомления для Терминала в Настройках macOS"
     return "проверь notify-send и права на DBus"
 
 
 def test_notify():
-    """Диагностика уведомлений для --test-notify."""
-    return desktop_notify(
+    """Диагностика уведомлений для --test-notify: отчёт, а не голый bool."""
+    return desktop_notify_report(
         "rb-tui: проверка уведомлений",
-        "Если ты это видишь — desktop-уведомления работают.",
+        "Если ты это видишь - desktop-уведомления работают.",
     )
 
 

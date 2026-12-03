@@ -1,8 +1,10 @@
 """Интерактивный режим: запуск rb-tui без аргументов."""
 
+import contextlib
+import io
 from datetime import datetime
 
-from rb_tui import __version__, utils
+from rb_tui import __version__, console, utils
 from rb_tui import update as updater
 from rb_tui.alerts import notify_hint, test_notify
 from rb_tui.commands import run_probe_cycle
@@ -11,8 +13,8 @@ from rb_tui.config import (
 )
 from rb_tui.metrics import load_metrics
 from rb_tui.render import (
-    render_home, render_menu, print_test_table, print_top, print_stats,
-    print_info, print_trend, print_anomalies, print_filtered,
+    render_header, render_home, render_menu, print_test_table, print_top,
+    print_stats, print_info, print_trend, print_anomalies, print_filtered,
 )
 from rb_tui.utils import cy, dim, g, r, y, fzf_multi, set_tag
 
@@ -26,17 +28,51 @@ def _ask(prompt):
         return None
 
 
+def _capture(fn, *args, **kwargs):
+    """Собрать вывод функции в строку, чтобы отдать кадр одним write."""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        fn(*args, **kwargs)
+    return buf.getvalue()
+
+
+def _pause():
+    """Дать прочитать результат перед очисткой экрана."""
+    if not utils.INTERACTIVE:
+        return
+    try:
+        input(dim("  Enter - дальше... "))
+    except (EOFError, KeyboardInterrupt):
+        pass
+
+
 def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
         cfg_models, probe_budget, source_meta=None):
     """Показать главный экран и обрабатывать выбор до выхода."""
     last_results = None
 
-    def redraw():
-        render_home(cfg_models, live, new, gone, load_metrics(), prev_date,
-                    appeared, disappeared, base, __version__,
-                    source_meta=source_meta)
+    def redraw(full=False):
+        """Полный отчёт при старте, дальше - компактная шапка.
 
-    redraw()
+        Экран очищается, а кадр пишется одной строкой: иначе на Windows
+        каждый print() перерисовывает консоль и всё «печатается» на глазах.
+        """
+        console.clear_screen()
+        metrics = load_metrics()
+        if full:
+            text = _capture(
+                render_home, cfg_models, live, new, gone, metrics, prev_date,
+                appeared, disappeared, base, __version__,
+                source_meta=source_meta,
+            )
+        else:
+            text = _capture(
+                render_header, cfg_models, live, metrics, __version__,
+                source_meta=source_meta,
+            )
+        console.write_frame(text)
+
+    redraw(full=True)
     while True:
         items = []
         if new:
@@ -57,7 +93,7 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
             ("Инструменты", "n", "тест уведомлений"),
             ("Выход", "q", "выйти"),
         ]
-        render_menu(items)
+        console.write_frame(_capture(render_menu, items))
         answer = _ask(cy("  выбор: "))
         if answer is None:
             break
@@ -186,13 +222,17 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
                 print(y(f"  проверить не удалось: {e}"))
 
         elif choice == "n":
-            ok = test_notify()
-            print(g("  уведомление отправлено") if ok
-                  else r(f"  не удалось: {notify_hint()}"))
+            report = test_notify()
+            if report["ok"]:
+                print(g(f"  уведомление показано: {report['detail']}"))
+            else:
+                print(r(f"  уведомление НЕ показано: {report['detail']}"))
+                print(f"  что проверить: {notify_hint()}")
 
         else:
             print(y("  нет такого пункта"))
 
+        _pause()
         redraw()
 
     print(dim("  готово."))

@@ -164,7 +164,7 @@ a status line (health, stable/unstable/dead, number of checks), and a grouped me
 - **Tools** — config check, diff, tags, filter, update, notifications;
 - **q** — quit.
 
-The screen redraws after every action; `Ctrl+C` and `EOF` end the session.
+The screen is cleared and redrawn after every action, and the result waits for Enter; `q` quits, `Ctrl+C` and `EOF` end the session.
 
 ## Commands
 
@@ -175,6 +175,9 @@ Full list: `rb-tui --help`.
 | Command | What it does |
 |---|---|
 | `rb-tui --sync` | Reconcile the catalog, update the config, and check a batch |
+| `rb-tui --schedule install` | Run the sync at login (Windows autostart, Linux systemd timer, macOS launchd) |
+| `rb-tui --schedule status` | Check whether the sync is scheduled |
+| `rb-tui --schedule remove` | Remove the scheduled sync |
 | `rb-tui --report` | Catalog report |
 | `rb-tui --diff` | Diff the config against the latest backup |
 | `rb-tui --config-check` | Check JSONC, key, permissions, baseURL, and catalog |

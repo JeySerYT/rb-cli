@@ -7,7 +7,7 @@ from rb_tui.utils import (
 )
 from rb_tui.metrics import (
     model_status, avg_ttft, avg_tts, avg_tps, success_rate, full_stats,
-    health_score, find_anomalies, lifetime,
+    health_score, health_breakdown, find_anomalies, lifetime,
 )
 
 
@@ -75,39 +75,58 @@ def render_report(cfg_models, live, new, gone, key_ok, base, prev_date,
     print()
 
 
-def render_home(cfg_models, live, new, gone, metrics, prev_date, appeared,
-                disappeared, base, version, source_meta=None):
-    """Главный экран интерактивного режима: отчёт + строка состояния."""
-    render_report(cfg_models, live, new, gone, True, base, prev_date,
-                  appeared, disappeared, source_meta=source_meta)
+def render_header(cfg_models, live, metrics, version, source_meta=None):
+    """Компактная шапка: 3 строки вместо полного отчёта.
+
+    Нужна, чтобы интерактивный режим не прокручивал экран после каждого
+    действия. Полный отчёт показывается только при старте.
+    """
     models = list(metrics)
     stable_n = sum(1 for m in models if model_status(metrics, m) == "stable")
     unstable_n = sum(1 for m in models if model_status(metrics, m) == "unstable")
     dead_n = sum(1 for m in models if model_status(metrics, m) == "dead")
     checks = sum(len(metrics[m]) for m in models)
+
+    stale = [m for m in cfg_models if m not in live]
+    source = ""
+    if source_meta:
+        source = f" · {source_meta.get('source', '?')}"
+        age = _age_text(source_meta.get("age_seconds"))
+        if age:
+            source += f" {dim('(' + age + ')')}"
+
     line = "═" * 58
     print(dim("  " + line))
-    print(f"  {dim('health:')} {health_score(metrics)}/100   "
+    tail = f" {y('(' + str(len(stale)) + ' лишних)')}" if stale else ""
+    print(f"  {bold('REFORMBOSS')} · {dim('каталог')} {len(live)} · "
+          f"{dim('конфиг')} {len(cfg_models)}{tail}{dim(source)}")
+    print(f"  {dim('health:')} {health_score(metrics)}/100 {dim('по истории')}   "
           f"{g('stable:')} {stable_n}   {y('unstable:')} {unstable_n}   "
           f"{r('dead:')} {dead_n}   {dim('проверок:')} {checks}")
-    print(dim(f"  rb-tui v{version} · {len(live)} моделей в каталоге"))
     print(dim("  " + line))
+    print(dim(f"  rb-tui v{version}"))
+
+
+def render_home(cfg_models, live, new, gone, metrics, prev_date, appeared,
+                disappeared, base, version, source_meta=None):
+    """Главный экран интерактивного режима: полный отчёт + шапка."""
+    render_report(cfg_models, live, new, gone, True, base, prev_date,
+                  appeared, disappeared, source_meta=source_meta)
+    render_header(cfg_models, live, metrics, version, source_meta=source_meta)
     print()
 
 
 def render_menu(items):
-    """Меню по группам. items — последовательность (группа, ключ, подпись)."""
+    """Меню по группам, компактно: без пустых строк между группами."""
     print(dim("  " + "─" * 58))
     current = None
     for group, key, label in items:
         if group != current:
-            if current is not None:
-                print()
             print(bold(f"  {group}"))
             current = group
         print(f"  {bold(key)}{' ' * max(0, 3 - len(key))} {label}")
     print(dim("  " + "─" * 58))
-    print(dim("  номер/клавиша — выбор · q — выход · Ctrl+C — отмена"))
+    print(dim("  номер/клавиша - выбор · q - выход"))
     print()
 
 
@@ -272,15 +291,25 @@ def print_stats(metrics=None):
     avg_tps_all = round(sum(all_tps) / len(all_tps), 1) if all_tps else None
 
     hs = health_score(metrics)
+    bd = health_breakdown(metrics)
 
     print(bold("  СТАТИСТИКА"))
-    print(f"  {dim('моделей всего:')}    {total}")
+    print(f"  {dim('моделей в истории:')} {total}   "
+          f"{dim('(только проверенные, не весь каталог)')}")
     print(f"  {g('stable:')}         {stable_n}   {y('unstable:')} {unstable_n}   {r('dead:')} {dead_n}   {dim('unknown:')} {unknown_n}")
     print(f"  {dim('средний TTFT:')}    {avg_ttft_all}s" if avg_ttft_all is not None else "")
     print(f"  {dim('минимальный TTFT:')} {min_ttft_all}s" if min_ttft_all is not None else "")
     print(f"  {dim('средний TTS:')}     {avg_tts_all}s" if avg_tts_all is not None else "")
     print(f"  {dim('средний TPS:')}     {avg_tps_all} tok/s" if avg_tps_all is not None else "")
-    print(f"  {dim('health score:')}    {g(str(hs)) if hs >= 70 else (y(str(hs)) if hs >= 40 else r(str(hs)))}/100")
+    print(f"  {dim('health score:')}    {g(str(hs)) if hs >= 70 else (y(str(hs)) if hs >= 40 else r(str(hs)))}/100"
+          f"   {dim(f'среднее по {total} моделям истории')}")
+    print(f"    {dim('статус')} {bd['status']:.1f}/40 · "
+          f"{dim('success')} {bd['success']:.1f}/30 · "
+          f"{dim('TTFT')} {bd['ttft']:.1f}/20 · "
+          f"{dim('TPS')} {bd['tps']:.1f}/10")
+    if bd["worst"] and bd["best"] and bd["models"] > 1:
+        print(f"    {dim('худшая:')} {bd['worst'][0]} ({bd['worst'][1]})   "
+              f"{dim('лучшая:')} {bd['best'][0]} ({bd['best'][1]})")
     print()
 
 

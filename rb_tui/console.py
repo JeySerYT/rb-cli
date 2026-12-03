@@ -6,6 +6,7 @@ import sys
 # ENABLE_VIRTUAL_TERMINAL_PROCESSING
 _VT_FLAG = 0x0004
 _STD_HANDLES = (-11, -12)  # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+_ANSI_OK = False
 
 
 def _reconfigure(stream):
@@ -46,10 +47,13 @@ def setup():
 
     Возвращает True, если цветной вывод поддерживается на этой платформе.
     """
+    global _ANSI_OK
     for stream in (sys.stdout, sys.stderr, sys.stdin):
         _reconfigure(stream)
     if os.name == "nt":
-        return enable_ansi()
+        _ANSI_OK = enable_ansi()
+        return _ANSI_OK
+    _ANSI_OK = True
     return True
 
 
@@ -59,6 +63,40 @@ def can_color(stream=None):
         return bool(stream.isatty())
     except Exception:
         return False
+
+
+def clear_screen():
+    """Очистить экран, если это терминал с поддержкой ANSI.
+
+    В пайпах и CI ничего не делаем: там очистка только мусорит в логах.
+    """
+    if not can_color() or not _ANSI_OK:
+        return False
+    try:
+        sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def write_frame(text, stream=None):
+    """Вывести готовый кадр одним write.
+
+    На Windows консоль перерисовывается на каждый print(), поэтому кадр
+    собирают в строку и отдают одной записью: так вывод не «печатается»
+    построчно на глазах.
+    """
+    if not text:
+        return
+    stream = stream or sys.stdout
+    if not text.endswith("\n"):
+        text += "\n"
+    try:
+        stream.write(text)
+        stream.flush()
+    except (OSError, ValueError):
+        pass
 
 
 def wait_before_exit(message="\nНажми Enter, чтобы закрыть окно..."):
