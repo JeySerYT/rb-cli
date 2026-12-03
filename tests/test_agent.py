@@ -1,5 +1,7 @@
 """Тесты фонового агента без сети и без правки настоящего конфига."""
 
+import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -48,6 +50,34 @@ class OneCycleTest(unittest.TestCase):
             "https://x/v1", "key", ["a", "b"], probe=1, fetch=self.fetch)
         self.assertIn("проба", summary)
         agent.run_probe_cycle.assert_called_once()
+
+
+class LogLineTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.log = os.path.join(self.tmp.name, "agent.log")
+        patcher = mock.patch.object(agent, "AGENT_LOG", self.log)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(agent.debug, "event")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_ansi_and_secrets_are_stripped(self):
+        agent.log_line("\x1b[31m⛔ предел\x1b[0m api_key=sk-secret123456")
+        with open(self.log, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("⛔ предел", text)
+        self.assertNotIn("\x1b", text)
+        self.assertNotIn("sk-secret123456", text)
+
+    def test_one_line_per_call(self):
+        agent.log_line("первое")
+        agent.log_line("второе")
+        with open(self.log, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        self.assertEqual(len(lines), 2)
 
 
 class ProbeSummaryTest(unittest.TestCase):
