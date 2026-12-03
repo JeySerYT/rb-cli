@@ -1,43 +1,42 @@
-# Security Policy
+# Политика безопасности
 
-## Supported Versions
+## Поддерживаемые версии
 
-Fixes are released for the latest release. The version can be checked with
+Исправления выходят для последнего релиза. Версию можно проверить командой
 `rb-tui --version`.
 
-## Reporting a Vulnerability
+## Как сообщить об уязвимости
 
-Do not open a public Issue: it is visible to everyone, including those who have
-not updated yet.
+Не открывай публичный Issue: он виден всем, включая тех, кто ещё не обновился.
 
-Private report: <https://github.com/JeySerYT/rb-tui/security/advisories/new>
+Приватный отчёт: <https://github.com/JeySerYT/rb-tui/security/advisories/new>
 
-Include in the report:
+В отчёте укажи:
 
-- version and OS (`rb-tui --diag`);
-- what happens and how to reproduce it;
-- potential impact;
-- contact information for a response.
+- версию и ОС (`rb-tui --diag`);
+- что происходит и как повторить;
+- возможные последствия;
+- контакт для ответа.
 
-Do not attach API keys, tokens, or the full `opencode.json`. Replace secrets
-with `***` if they are needed for demonstration.
+Не прикладывай ключи API, токены и полный `opencode.json`. Замени секреты
+на `***`, если они нужны для демонстрации.
 
-## In Scope
+## Что в зоне ответственности
 
-- binaries and installers: sha256 verification, download source;
-- reading and writing the OpenCode config, key file permissions;
-- dashboard: binding to loopback and behavior on an external host;
-- crash reports: secret sanitizer;
-- self-update: checksum and atomic replacement;
-- guard: bypass of daily budget, cooldown, and rotation.
+- бинарники и установщики: проверка sha256, источник загрузки;
+- чтение и запись конфига OpenCode, права на файл ключа;
+- дашборд: привязка к loopback и поведение на внешнем хосте;
+- отчёты о падении: санитайзер секретов;
+- самообновление: контрольная сумма и атомарная замена;
+- guard: обход суточного бюджета, cooldown и ротации.
 
-## Out of Scope
+## Что вне зоны
 
-- vulnerabilities in the ReformBoss API and OpenCode itself — report them to their authors;
-- local access to the user's machine and stolen keys;
-- social engineering and phishing links.
+- уязвимости API ReformBoss и самого OpenCode — сообщай их авторам;
+- локальный доступ к машине пользователя и украденные ключи;
+- социальная инженерия и фишинговые ссылки.
 
-## Timeline
+## Сроки
 
-I acknowledge receipt within 3 business days, assessment and plan — within 10,
-fix — within 30. If the case is more complex, I will let you know in advance.
+Подтверждаю получение в течение 3 рабочих дней, оценку и план — до 10,
+исправление — до 30. Если случай сложнее, скажу об этом заранее.

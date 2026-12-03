@@ -1,26 +1,26 @@
-# How to contribute to rb-tui
+# Как помочь rb-tui
 
-Thanks for making it to this file. Below is a short path from an idea to an
-accepted change.
+Спасибо, что дошёл до этого файла. Ниже — короткий путь от идеи до
+принятого изменения.
 
-## What's welcome
+## Что приветствуется
 
-- Bug fixes with a test that catches the bug.
-- New commands and metrics, as long as they don't bypass guards or increase
-  the load on the API.
-- Improvements for Windows and macOS: paths, console, installation, notifications.
-- Documentation: README, CHANGELOG, error messages.
+- Исправления ошибок с тестом, который их ловит.
+- Новые команды и метрики, если они не обходят guard и не увеличивают
+  нагрузку на API.
+- Улучшения Windows и macOS: пути, консоль, установка, уведомления.
+- Документация: README, CHANGELOG, сообщения об ошибках.
 
-## What's not accepted
+## Что не принимается
 
-- Bypassing the daily budget, cooldown, or probe rotation.
-- Mass polling of the ReformBoss API.
-- Cloud dependencies and telemetry: rb-tui stays local.
-- Keys, tokens, and other people's personal data in code, tests, and issues.
+- Обход суточного бюджета, cooldown или ротации проб.
+- Массовый опрос API ReformBoss.
+- Облачные зависимости и телеметрия: rb-tui остаётся локальным.
+- Ключи, токены и чужие персональные данные в коде, тестах и Issue.
 
-## Environment
+## Окружение
 
-Python 3.10+ is required.
+Нужен Python 3.10+.
 
 ```bash
 git clone https://github.com/JeySerYT/rb-tui
@@ -30,35 +30,35 @@ python3 -m venv .venv
 pip install -e .
 ```
 
-## Tests
+## Тесты
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-Tests don't access the network: the API, probes, and updates are replaced with
-mocks. If you add behavior, add a test that fails without the change.
+Тесты не ходят в сеть: API, пробы и обновления подменяются моками. Если
+добавляешь поведение — добавь тест, который падает без изменения.
 
-## Style
+## Стиль
 
-- PEP 8, 4-space indentation, line length around 88 characters.
-- Names and code in English, user-facing messages in Russian.
-- No new dependencies without a good reason: the standalone binary shouldn't grow.
-- Word errors so it's clear what to do next.
+- PEP 8, отступ 4 пробела, длина строки около 88 символов.
+- Имена и код — по-английски, сообщения пользователю — по-русски.
+- Без новых зависимостей без причины: standalone-бинарник не должен расти.
+- Ошибки формулируй так, чтобы было понятно, что делать дальше.
 
-## Commits and pull requests
+## Коммиты и pull request
 
-- One commit per logical change.
-- Message format — Conventional Commits: `fix(probe): …`, `feat(cli): …`.
-- In the commit body, explain why the change is needed and how it was tested.
-- In the PR, fill out the template: what changes, why, and how it was tested.
-- Before submitting, update CHANGELOG if the change is user-visible.
+- Один коммит — одна логическая правка.
+- Формат сообщения — Conventional Commits: `fix(probe): …`, `feat(cli): …`.
+- В теле коммита — почему изменение нужно и как проверено.
+- В PR заполни шаблон: что меняется, зачем, как проверено.
+- Перед отправкой обнови CHANGELOG, если изменение видит пользователь.
 
-## Security
+## Безопасность
 
-Don't open a public issue about a vulnerability. The instructions are in
+Не открывай публичный Issue об уязвимости. Инструкция — в
 [SECURITY.md](SECURITY.md).
 
-## Code of conduct
+## Поведение
 
-By participating in the project, you agree to the [code of conduct](CODE_OF_CONDUCT.md).
+Участвуя в проекте, ты соглашаешься с [кодексом поведения](CODE_OF_CONDUCT.md).

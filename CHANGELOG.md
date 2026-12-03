@@ -1,398 +1,397 @@
 # Changelog
 
-All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
-and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
+Все значимые изменения rb-tui. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
+версии – [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## [0.7.0-beta.3] - 2026-12-04
 
-### Added
+### Добавлено
 
-- `--daemon --every SEC --probe-budget N`: a background agent that re-reads the
-  catalog, edits the config only when the model set changed, and probes one
-  least-recently-checked model per cycle. `--once` runs a single cycle; a
-  single-instance lock keeps two agents from overlapping.
-- The debug folder (`CACHE/debug`): JSON Lines events and errors, full
-  traceback files, secret redaction, rotation, and hooks for uncaught
-  exceptions, threads, unraisable errors, and warnings. `--debug-log [N]`,
-  `--debug-clear`, and the interactive `x` item.
-- Interactive `o` refreshes the catalog without restarting the tool.
-- Short subcommands: `rb-tui sync`, `rb-tui daemon`, `rb-tui schedule install`,
-  and the rest of `_SUBCOMMANDS`.
-- Global `--key` and `--base-url` for every command, and `-y` as an alias for
+- `--daemon --every SEC --probe-budget N`: фоновый агент перечитывает каталог,
+  правит конфиг только при изменении набора моделей и проверяет одну самую
+  давно проверенную модель за цикл. `--once` – один цикл; файл-замок не даёт
+  двум агентам работать одновременно.
+- Папка отладки (`CACHE/debug`): события и ошибки в JSON Lines, отдельные
+  файлы с полным traceback, вычищение секретов, ротация и перехват
+  необработанных исключений, потоков, unraisable-ошибок и warnings.
+  `--debug-log [N]`, `--debug-clear` и пункт `x` в интерактивном меню.
+- Пункт `o` обновляет каталог без перезапуска.
+- Короткие подкоманды: `rb-tui sync`, `rb-tui daemon`, `rb-tui schedule install`
+  и остальные из `_SUBCOMMANDS`.
+- Глобальные `--key` и `--base-url` для любой команды и `-y` как синоним
   `--yes`.
-- Flags now reject conflicting combinations instead of silently ignoring them.
+- Флаги теперь ругаются на несовместимые сочетания, а не игнорируют их молча.
 
-### Changed
+### Изменено
 
-- `--schedule install` now autostarts the daemon (Windows `wscript` + `Run`
-  key, Linux systemd user service, macOS launchd `KeepAlive`), not a one-shot
-  sync. Autostart from source uses the current interpreter and module.
-- Probe limits are deliberately soft while debugging: budget 50, 1-second
-  pause, 15-minute cooldown, and no daily limit (`REFORMBOSS_DAILY_BUDGET=0`).
-- The probe prompt asks for five sentences about the model, and TPS is computed
-  over the generation window (`total - TTFT`) using gateway `usage` tokens
-  when available.
-- The interactive screen is three status lines plus a compact wrapped menu;
-  the full report is shown only with `r`.
+- `--schedule install` ставит в автозапуск агент (Windows: `wscript` + ключ
+  `Run`, Linux: systemd user service, macOS: launchd `KeepAlive`), а не
+  одноразовый синк. При запуске из исходников используется текущий
+  интерпретатор и модуль.
+- Лимиты проб намеренно мягкие, пока идёт отладка: порция 50, пауза 1 секунда,
+  cooldown 15 минут и без суточного лимита (`REFORMBOSS_DAILY_BUDGET=0`).
+- Проба просит пять предложений о модели, а TPS считается по окну генерации
+  (`total - TTFT`) и по токенам из `usage`, когда шлюз их присылает.
+- Интерактивный экран – три строки статуса и компактное меню с переносом;
+  полный отчёт показывается только по `r`.
 
-### Fixed
+### Исправлено
 
-- A failed config edit in the agent no longer calls `sys.exit(1)` and kills
-  the daemon; `auto_sync` returns a boolean and the caller decides.
-- An agent autostart no longer points at an older installed binary without
+- Неудачная правка конфига в агенте больше не вызывает `sys.exit(1)` и не
+  убивает демон: `auto_sync` возвращает bool, решение принимает вызывающий код.
+- Автозапуск агента больше не указывает на старый установленный бинарник без
   `--daemon`.
 
 ## [0.7.0-beta.2] - 2026-12-03
 
-### Added
+### Добавлено
 
-- `install.sh` falls back to the Intel macOS build under Rosetta when the Apple
-  Silicon archive is missing from the release, and says so.
-- `--schedule install|status|remove`: run the sync at login. Windows uses an
-  `HKCU\...\Run` entry without admin rights, Linux a systemd user timer (cron
-  fallback), macOS launchd. Before this the sync only ran on a manual `--sync`,
-  so the Windows config could only grow.
-- `--test-notify` now verifies that the toast was actually shown and exits 1
-  when Windows drops it.
+- `install.sh` переходит на сборку под Intel через Rosetta, если архива под
+  Apple Silicon в релизе нет, и сообщает об этом.
+- `--schedule install|status|remove`: автосинк при входе в систему. Windows –
+  автозапуск через `HKCU\...\Run` без прав администратора, Linux – systemd
+  user timer (fallback на cron), macOS – launchd. Раньше автосинк запускался
+  только вручную через `--sync`, поэтому на Windows конфиг только рос.
+- `--test-notify` проверяет, что тост действительно показан, и возвращает
+  код 1, если Windows его выбросил.
 
-### Changed
+### Изменено
 
-- Windows and Linux now publish without waiting for macOS. macOS builds in
-  `release-macos.yml` and appends its archives to the finished release, and
-  `release-macos-backfill.yml` retries every 6 hours while a macOS archive is
-  missing. macOS tests run on `main` instead of gating every pull request.
-- `--stats` and the home screen no longer present probe history as the catalog:
-  the history count is labelled, the health score is broken down by
-  status/success/TTFT/TPS, and stale config entries are counted.
-- The interactive mode clears the screen, shows a compact header, and waits for
-  Enter after an action instead of reprinting the full report and menu.
-- The sync removes models missing for more than 3 days
-  (`REFORMBOSS_PRUNE_AFTER_DAYS`) instead of after three runs; counters are
-  saved only after a successful edit; a stale IDE cache no longer removes live
-  models.
+- Windows и Linux публикуются, не дожидаясь macOS. macOS собирается в
+  `release-macos.yml` и доливает архивы в готовый релиз, а
+  `release-macos-backfill.yml` повторяет попытку раз в 6 часов, пока macOS-архива
+  нет. Тесты macOS идут на `main`, а не блокируют каждый PR.
+- `--stats` и главный экран больше не выдают историю проверок за каталог:
+  подписано, что это модели из истории, показан состав health score
+  (статус/success/TTFT/TPS) и число лишних моделей в конфиге.
+- Интерактивный режим очищает экран, показывает компактную шапку и ждёт Enter
+  после действия вместо повторной печати полного отчёта и меню.
+- Автосинк удаляет модели, пропавшие более 3 дней (`REFORMBOSS_PRUNE_AFTER_DAYS`),
+  а не после трёх запусков; счётчики сохраняются только после успешной правки;
+  устаревший IDE-кеш больше не приводит к удалению живых моделей.
 
 ## [0.7.0-beta.1] - 2026-12-02
 
 ### Added
 
-- Groups and new items in the interactive menu: metrics overview, anomalies,
-  model trend, config check, diff, tags, filters, update, and notifications.
-- Quarantine for a corrupted `metrics-history.json`: the file is moved aside to
-  `.corrupt-*` instead of being overwritten with an empty data set.
-- Masking of webhook tokens in crash reports and command-line arguments.
-- Catalog from the local iishko-ide cache: `--source auto|api|ide`,
-  `--ide-cache`, `--catalog-json`. The cache is read without a key or network,
-  and tokens and `device.json` are never touched.
-- Catalog export to other agents' configs: `--export-agent` (OpenCode, Claude
-  Code, Codex CLI, Cursor, Cline, Roo, Kilo, Continue, aider), `--export-path`,
-  `--export-model`, `--api-key`, `--list-agents`.
-- The report shows the catalog source, the iishko-ide cache path, and its age.
-- One-step setup: `rb-tui --setup` finds or asks for the key, verifies it against
-  the gateway, saves it to the rb-tui cache, and writes the `reformboss` provider
-  into the agents installed on the machine (`--agent`, `--key`, `--base-url`,
-  `--dry-run`). Existing configs are edited in place with a `.bak-<timestamp>`
-  backup and re-parsed before saving; stale `model` and `small_model` are
-  repointed to a live model.
-- `rb-tui --doctor` reports the key source, catalog size, provider model count,
-  stale models, dead `model`/`small_model` references, and per-agent setup state.
-- `rb-tui --uninstall` removes the cache, the saved key, and the binary with its
-  PATH entry (`--keep-cache`, `--restore-config`, `--yes`, `--dry-run`), plus
-  `uninstall.ps1` and `uninstall.sh`.
-- `install.ps1` and `install.sh` can run `--setup` right after install
+- Группы и новые пункты интерактивного меню: обзор метрик, аномалии, тренд
+  модели, проверка конфига, diff, теги, фильтры, обновление и уведомления.
+- Карантин битого `metrics-history.json`: файл откладывается в `.corrupt-*`,
+  а не затирается пустым набором данных.
+- Маскировка webhook-токенов в crash-отчётах и аргументах командной строки.
+- Каталог из локального кеша iishko-ide: `--source auto|api|ide`,
+  `--ide-cache`, `--catalog-json`. Кеш читается без ключа и без сети, токены
+  и `device.json` не трогаются.
+- Экспорт каталога в конфиги других агентов: `--export-agent`
+  (OpenCode, Claude Code, Codex CLI, Cursor, Cline, Roo, Kilo, Continue, aider),
+  `--export-path`, `--export-model`, `--api-key`, `--list-agents`.
+- В отчёте видно источник каталога, путь к кешу iishko-ide и его возраст.
+- Настройка за один шаг: `rb-tui --setup` находит или спрашивает ключ, проверяет
+  его запросом каталога, сохраняет в кеш rb-tui и прописывает провайдера
+  `reformboss` тем агентам, что стоят на машине (`--agent`, `--key`,
+  `--base-url`, `--dry-run`). Существующие конфиги правятся на месте с копией
+  `.bak-<время>` и повторным разбором перед записью; устаревшие `model` и
+  `small_model` перевешиваются на живую модель.
+- `rb-tui --doctor` показывает источник ключа, размер каталога, число моделей у
+  провайдера, пропавшие модели, мёртвые ссылки `model` / `small_model` и
+  состояние настройки каждого агента.
+- `rb-tui --uninstall` удаляет кеш, сохранённый ключ и бинарник вместе со
+  строкой в PATH (`--keep-cache`, `--restore-config`, `--yes`, `--dry-run`),
+  плюс `uninstall.ps1` и `uninstall.sh`.
+- `install.ps1` и `install.sh` умеют запускать `--setup` сразу после установки
   (`RB_TUI_SETUP=1`).
 
 ### Changed
 
-- `CONFIG` now has a single source of truth (`utils.get_config()`); `--config`
-  no longer depends on the list of modules that imported it.
-- Console and cache directory setup is performed on demand rather than at import.
-- JSONC edits work with multiline model entries; block search takes strings and
-  comments into account.
-- `cli.main()` has been split into `cli.py`, `commands.py`, and `interactive.py`.
-- Beta tags are published as pre-releases; installers live at permanent raw URLs
-  and obtain the version via the GitHub API.
-- The HTTP dashboard serves requests in parallel.
+- `CONFIG` живёт в одном источнике (`utils.get_config()`), `--config` больше
+  не зависит от списка импортировавших модулей.
+- Настройка консоли и каталога кеша выполняется по требованию, а не при импорте.
+- Правки JSONC работают с многострочными записями моделей; поиск блоков
+  учитывает строки и комментарии.
+- `cli.main()` разбит на `cli.py`, `commands.py` и `interactive.py`.
+- Бета-теги публикуются как pre-release; установщики живут по постоянным
+  raw-URL и получают версию через GitHub API.
+- HTTP-дашборд обслуживает запросы параллельно.
 
 ### Fixed
 
-- `system_fingerprint` is extracted from SSE — model substitution detection works again.
-- Success rates in alerts and webhooks are displayed as percentages.
-- HTML/CSV export escapes data and suppresses formulas.
-- The installer aborts the installation when the checksum file is missing.
-- The probe budget is deducted only after successful requests.
-- Metric timestamps are stored with an offset; old entries are still readable.
-- `install.sh`, `install.ps1`, and `--update` work when all releases are pre-releases.
-- `{env:VAR}` in `apiKey` is resolved from the environment for probes too, not
-  only inside the OpenCode config; `REFORMBOSS_API_KEY` and
-  `REFORMBOSS_API_BASE_URL` are supported.
-- Commands that need no key (catalog, report, export) no longer fail at startup;
-  the key is required only for probes, benchmarks, and `--sync`.
+- `system_fingerprint` извлекается из SSE — проверка подмены модели снова работает.
+- Проценты успешности в алертах и вебхуках показываются как проценты.
+- HTML/CSV-экспорт экранирует данные и подавляет формулы.
+- Установщик отменяет установку без файла контрольной суммы.
+- Бюджет проб списывается только после успешных запросов.
+- Метки времени метрик хранятся со смещением; старые записи читаются.
+- `install.sh`, `install.ps1` и `--update` работают, когда все релизы — pre-release.
+- `{env:VAR}` в `apiKey` раскрывается из окружения и для проб, а не только в
+  конфиге OpenCode; добавлены `REFORMBOSS_API_KEY` и `REFORMBOSS_API_BASE_URL`.
+- Команды без ключа (каталог, отчёт, экспорт) больше не падают на старте;
+  ключ требуется только пробам, бенчмаркам и `--sync`.
 
-> The version has not been bumped: work continues under `0.6.0-beta.1` and will
-> be included in the next prerelease.
+> Версия не поднята: изменения продолжаются в рамках `0.6.0-beta.1` и войдут
+> в следующий prerelease-релиз.
 
 ## [0.6.0-beta.1] - 2026-11-22
 
-Full Windows and macOS support: the config is located according to OpenCode rules,
-the console no longer crashes on cp1251, installation takes a single command,
-and errors are reported in Issues using a template.
+Полная поддержка Windows и macOS: конфиг ищется по правилам OpenCode, консоль
+не падает на cp1251, установка идёт одной командой, а ошибки уходят в Issue
+по шаблону.
 
 ### Added
 
-#### Config and paths
+#### Конфиг и пути
 
-- OS-specific lookup of the global OpenCode config: `%APPDATA%\opencode` on Windows,
-  `~/Library/Application Support/opencode` on macOS, the XDG directory on Linux,
-  then `~/.config/opencode` and the machine directory.
-- `opencode.jsonc` takes precedence over `opencode.json`; if the `reformboss`
-  provider exists only in another file in the list, that file wins.
-- Path override: `--config <PATH>` and `RB_TUI_CONFIG`. If no config is found,
-  the list of paths checked is printed.
-- Cache on Windows: `%LOCALAPPDATA%\rb-tui`.
+- Поиск глобального конфига OpenCode по ОС: `%APPDATA%\opencode` на Windows,
+  `~/Library/Application Support/opencode` на macOS, XDG-каталог на Linux,
+  затем `~/.config/opencode` и машинный каталог.
+- `opencode.jsonc` важнее `opencode.json`; если провайдер `reformboss` есть
+  только в другом файле из списка, выигрывает он.
+- Переопределение пути: `--config <PATH>` и `RB_TUI_CONFIG`. Если конфиг
+  не найден, печатается список проверенных путей.
+- Кеш на Windows: `%LOCALAPPDATA%\rb-tui`.
 
-#### Console
+#### Консоль
 
-- `rb_tui/console.py`: UTF-8 output with `errors="replace"`, ANSI via
-  `SetConsoleMode`, and an Enter pause before the window closes.
-- The API key is read as `utf-8-sig` — a BOM from Notepad no longer causes a 401.
-- `os.replace` is retried if the file is locked by an antivirus or a second instance.
-- Model selection without `fzf`: numbers `1,3,5`, range `2-4`, `all`.
+- `rb_tui/console.py`: вывод в UTF-8 с `errors="replace"`, ANSI через
+  `SetConsoleMode`, пауза Enter перед закрытием окна.
+- Ключ API читается как `utf-8-sig` — BOM из Блокнота больше не даёт 401.
+- `os.replace` повторяется, если файл занят антивирусом или вторым экземпляром.
+- Выбор моделей без `fzf`: номера `1,3,5`, диапазон `2-4`, `all`.
 
-#### Notifications and reports
+#### Уведомления и отчёты
 
-- Desktop notifications on macOS (`osascript`) and Windows (toast via PowerShell).
-- Crash reports: the three most recent `crash-*.log` files, a secrets sanitizer,
-  `--diag`, and `--report-bug`.
-- A GitHub Issue form with a pre-filled body — no token is baked into the binary.
-- The `RB_TUI_NO_REPORT_PROMPT` and `RB_TUI_NO_CRASH_HOOK` variables.
-- The `.github/ISSUE_TEMPLATE/bug_report.md` template.
+- Desktop-уведомления macOS (`osascript`) и Windows (toast через PowerShell).
+- Отчёты о падении: три последних `crash-*.log`, санитайзер секретов,
+  `--diag` и `--report-bug`.
+- Форма Issue на GitHub с заполненным телом — токен в бинарник не вшивается.
+- Переменные `RB_TUI_NO_REPORT_PROMPT` и `RB_TUI_NO_CRASH_HOOK`.
+- Шаблон `.github/ISSUE_TEMPLATE/bug_report.md`.
 
-#### Builds
+#### Сборка
 
-- Intel Mac: `rb-tui-darwin-x86_64.tar.gz` on `macos-15-intel`.
+- Intel Mac: `rb-tui-darwin-x86_64.tar.gz` на `macos-15-intel`.
 
 ### Changed
 
-- Backups take the config filename into account: `opencode.json` and `opencode.jsonc`.
-- `install.sh`: `shasum -a 256` verification, Rosetta detection, and a hint
-  for `~/.zshrc`.
-- `install.ps1`: removes the Mark-of-the-Web, warns about SmartScreen, and
-  reports ARM64.
-- Failed update checks are cached; a found version is retained if the current
-  one has not changed.
-- CI: Ubuntu 3.10/3.12/3.14, Windows, and macOS; smoke tests of `--version` and
-  `--diag` for every built binary.
+- Бэкапы учитывают имя конфига: `opencode.json` и `opencode.jsonc`.
+- `install.sh`: проверка `shasum -a 256`, определение Rosetta, подсказка
+  для `~/.zshrc`.
+- `install.ps1`: снимает Mark-of-the-Web, предупреждает про SmartScreen
+  и сообщает об ARM64.
+- Неудачная проверка обновлений кешируется; найденная версия сохраняется,
+  если текущая не менялась.
+- CI: Ubuntu 3.10/3.12/3.14, Windows и macOS; smoke `--version` и `--diag`
+  для каждого собранного бинарника.
 
 ### Fixed
 
-- Emoji no longer crash startup when output is redirected to cp1251.
-- `chmod` permission checks are skipped on Windows.
-- The Windows window no longer closes immediately after an error.
+- Эмодзи больше не роняют запуск при перенаправлении вывода в cp1251.
+- Проверки прав `chmod` не выполняются на Windows.
+- Окно Windows не закрывается мгновенно после ошибки.
 
 ## [0.5.0-beta.2] - 2026-11-22
 
-Automatic update checks and one-command installation for Windows.
+Автопроверка обновлений и установка для Windows одной командой.
 
 ### Added
 
-- On every launch, the standalone binary checks for a new version and prints
-  `↑ a new version is available`; the result is cached for an hour
+- При каждом запуске standalone-бинарник проверяет новую версию и пишет
+  `↑ доступна новая версия`; результат кешируется на час
   (`RB_TUI_UPDATE_TTL`, `RB_TUI_NO_UPDATE_CHECK`).
-- `install.ps1`: downloads the zip, verifies sha256, unpacks it to
-  `%LOCALAPPDATA%\rb-tui\bin`, and adds the directory to `PATH`.
-- Release notes are taken from `CHANGELOG.md` rather than auto-generated from commits.
+- `install.ps1`: скачивает zip, проверяет sha256, распаковывает
+  в `%LOCALAPPDATA%\rb-tui\bin` и добавляет каталог в `PATH`.
+- Заметки релиза берутся из `CHANGELOG.md`, а не из автогенерации коммитов.
 
 ### Changed
 
-- Manual `--update-check` and `--update` queries go directly to GitHub to avoid
-  showing a stale version from the cache.
+- Ручные `--update-check` и `--update` обращаются к GitHub напрямую,
+  чтобы не показать устаревшую версию из кеша.
 
 ## [0.5.0-beta.1] - 2026-11-22
 
-Honest numbers, full history, and dashboard v2.
+Честные цифры, полная история и дашборд v2.
 
 ### Added
 
-- `--trend <model>` — TTFT/TTS/TPS sparklines across the entire history.
-- `--prune-metrics [N]` — history retention, 90 days by default.
-- `--sort ttft|tps|rate|combined` for `--top`.
-- `--watch-interval`, `--watch-runs`, and passing `--probe-budget` to `--watch`.
-- `--test-notify` — diagnostics for desktop notifications.
-- `--config-check` verifies the key file, 600 permissions, baseURL, empty model
-  names, and divergence from the latest catalog.
-- Webhooks: correct payloads for Slack, Discord, and generic, with retries.
-- `--update` and `--update-check`: the binary fetches the release from GitHub,
-  verifies `sha256`, checks that the new file launches, and atomically replaces
-  the old one; the source can be overridden via `RB_TUI_REPO`.
-- Dashboard v2: model card with KPIs, sparklines, the last 12 probes, the last
-  error, and fingerprint history.
-- Filters by provider and tag, labels for errors and fingerprint changes in the table.
-- CSV/JSON export from the dashboard: `/export.csv`, `/export.json`.
-- `/health` with version and uptime, `/api/model/<id>` for the card.
-- A warning when starting the dashboard on a non-loopback host.
-- One-command installation: `curl -fsSL .../install.sh | sh`.
-- The Linux binary finds the system CA bundle automatically and works on Arch/CachyOS.
-- The release workflow runs only after tests pass.
+- `--trend <model>` — спарклайны TTFT/TTS/TPS по всей истории.
+- `--prune-metrics [N]` — ретеншен истории, по умолчанию 90 дней.
+- `--sort ttft|tps|rate|combined` для `--top`.
+- `--watch-interval`, `--watch-runs` и передача `--probe-budget` в `--watch`.
+- `--test-notify` — диагностика desktop-уведомлений.
+- `--config-check` проверяет файл ключа, права 600, baseURL, пустые имена
+  моделей и расхождение с последним каталогом.
+- Webhook: корректные payload для Slack, Discord и generic, с повторами.
+- `--update` и `--update-check`: бинарник тянет релиз с GitHub, сверяет
+  `sha256`, проверяет запуск нового файла и атомарно заменяет старый;
+  источник переопределяется через `RB_TUI_REPO`.
+- Дашборд v2: карточка модели с KPI, спарклайнами, последними 12 пробами,
+  последней ошибкой и историей fingerprint.
+- Фильтры по провайдеру и тегу, метки ошибок и смены fingerprint в таблице.
+- Экспорт CSV/JSON из панели: `/export.csv`, `/export.json`.
+- `/health` с версией и uptime, `/api/model/<id>` для карточки.
+- Предупреждение при запуске дашборда на не-loopback хосте.
+- Установка одной командой: `curl -fsSL .../install.sh | sh`.
+- Linux-бинарник сам находит системный CA-бандл и работает на Arch/CachyOS.
+- Release-workflow запускается только после зелёных тестов.
 
 ### Changed
 
-- `--bench` (3 requests), `--compare` (6), and `--speed` (1) check and deduct the
-  daily budget via the guard — the limit cannot be bypassed with another flag.
-- TPS is calculated by a single formula everywhere: `tokens / total`; the terminal
-  and dashboard no longer show different numbers.
-- `--bench` and `--compare` now use streaming: TTFT, TTS, and TPS instead of full
-  response time presented as TTFT.
-- Metrics, config, catalog state, tags, and alerts are written atomically
+- `--bench` (3 запроса), `--compare` (6) и `--speed` (1) проверяют и списывают
+  суточный бюджет через guard — лимит нельзя обойти другим флагом.
+- TPS считается по одной формуле везде: `tokens / total`; терминал и дашборд
+  больше не показывают разные числа.
+- `--bench` и `--compare` переведены на стриминг: TTFT, TTS и TPS вместо
+  полного времени ответа под видом TTFT.
+- Метрики, конфиг, состояние каталога, теги и алерты пишутся атомарно
   (`tmp + os.replace`).
-- Config edits target `providers.reformboss.models` rather than the first `models`
-  block; both `providers` and `provider` are supported.
-- The JSONC parser accepts trailing commas before `}` and `]`.
-- Full probe history in `metrics-history.jsonl`; the hot tail in
-  `metrics-history.json` has been increased to 200 entries per model.
-- `system_fingerprint` changes are tracked in `--anomalies`, `--info`, the
-  dashboard, and notifications.
-- New anomalies: TTS spike, TPS drop, absolute TTFT threshold.
-- Health score now takes TPS into account.
-- Alert deduplication: 12 hours for anomalies, 24 hours for dead models.
-- `--group-by-owner` uses the real `owned_by` value from the catalog.
-- Linux x86_64 and Windows builds no longer require AVX.
-- CI: `compileall`, package installation, and a smoke test of `rb-tui --version`;
-  92 tests.
+- Правки конфига целятся в `providers.reformboss.models`, а не в первый блок
+  `models`; поддержаны `providers` и `provider`.
+- JSONC-парсер принимает висячие запятые перед `}` и `]`.
+- Полная история проб в `metrics-history.jsonl`; горячий хвост в
+  `metrics-history.json` увеличен до 200 записей на модель.
+- Смена `system_fingerprint` отслеживается в `--anomalies`, `--info`,
+  дашборде и уведомлениях.
+- Новые аномалии: скачок TTS, падение TPS, абсолютный порог TTFT.
+- Health score учитывает TPS.
+- Дедупликация алертов: 12 часов для аномалий, 24 часа для dead-моделей.
+- `--group-by-owner` использует реальный `owned_by` из каталога.
+- Сборки Linux x86_64 и Windows не требуют AVX.
+- CI: `compileall`, установка пакета и smoke `rb-tui --version`; 92 теста.
 
 ### Fixed
 
-- Truncated JSON after a crash no longer loses history.
-- On Windows, the update is applied immediately after exit — a running `.exe`
-  cannot be overwritten in place.
+- Обрезанный JSON при сбое больше не теряет историю.
+- На Windows обновление применяется сразу после выхода — запущенный `.exe`
+  нельзя перезаписать на месте.
 
 ## [0.4.0-beta.1] - 2026-11-22
 
-Streaming metrics and a new dashboard.
+Стриминговые метрики и новая панель.
 
 ### Added
 
-- TTFT is measured from the stream (`stream: true`); TTS (time to second token)
-  and TPS have been added.
-- The `dashboard_view.py` module: dashboard data is collected separately and
-  covered by tests.
-- Dashboard rewritten: off-black theme, KPI cards, search, status filters,
-  sorting, sticky table.
-- Dashboard auto-refresh every 30 seconds via `/api/view`; `/api/metrics` is
-  kept for compatibility.
-- CSV and HTML export: TTS and TPS have been added.
-- `--stats`, `--info`, and the test table display TTS and TPS.
+- TTFT измеряется по стриму (`stream: true`), добавлены TTS (время до второго
+  токена) и TPS.
+- Модуль `dashboard_view.py`: данные панели собираются отдельно и покрыты
+  тестами.
+- Дашборд переписан: off-black тема, KPI-карточки, поиск, фильтры по статусу,
+  сортировка, sticky-таблица.
+- Автообновление панели каждые 30 секунд через `/api/view`; `/api/metrics`
+  сохранён для совместимости.
+- Экспорт CSV и HTML: добавлены TTS и TPS.
+- `--stats`, `--info` и таблица теста показывают TTS и TPS.
 
 ### Changed
 
-- A probe generates a short, predictable response so that TTS and TPS are meaningful.
-- If a provider does not support streaming, the request is retried without it.
-- Test count is now 52.
+- Проба генерирует короткий предсказуемый ответ, чтобы TTS и TPS были
+  осмысленными.
+- Если провайдер не поддерживает стриминг, запрос повторяется обычным.
+- Тестов стало 52.
 
 ## [0.3.0-beta.1] - 2026-11-22
 
-Installation without Python and not only via pip.
+Установка без Python и не только через pip.
 
 ### Added
 
-- Standalone binary built with PyInstaller: `packaging/rb-tui.spec`, 12 MB,
-  no Python required.
-- `install.sh` — one-command installation via `curl … | sh` with sha256 verification.
-- GitHub Actions: releases for `linux-x86_64`, `linux-arm64`, `darwin-arm64`,
+- Standalone-бинарник на PyInstaller: `packaging/rb-tui.spec`, 12 МБ,
+  Python не нужен.
+- `install.sh` — установка одной командой `curl … | sh` с проверкой sha256.
+- GitHub Actions: релизы под `linux-x86_64`, `linux-arm64`, `darwin-arm64`,
   `windows-x86_64`.
-- GitHub Actions: tests on Python 3.10, 3.12, and 3.14.
-- `scripts/build-binary.sh` — local build of a release archive.
+- GitHub Actions: тесты на Python 3.10, 3.12 и 3.14.
+- `scripts/build-binary.sh` — локальная сборка архива для релиза.
 
 ### Changed
 
-- README: four installation methods — curl, binary, uv, pip.
+- README: четыре способа установки — curl, бинарник, uv, pip.
 
 ## [0.2.0-beta.3] - 2026-11-22
 
 ### Added
 
-- Automated tests: 42 `unittest` tests, no network required (guard, probe,
-  metrics, export, version).
-- `LICENSE` file (MIT).
+- Автотесты: 42 теста на `unittest`, без сети (guard, probe, metrics, export,
+  version).
+- Файл `LICENSE` (MIT).
 
 ### Changed
 
-- README: sections on tests and license; the wheel includes `LICENSE`.
+- README: разделы про тесты и лицензию; wheel включает `LICENSE`.
 
 ### Fixed
 
-- `--version` reports the same version from source and after `pip install`.
+- `--version` показывает одну и ту же версию из исходников и после
+  `pip install`.
 
 ## [0.2.0-beta.2] - 2026-11-22
 
-Gentle testing: the tool no longer looks like a mass API polling operation.
+Бережное тестирование: инструмент больше не выглядит как массовый опрос API.
 
 ### Added
 
-- The `guard.py` module: probe budget, rotation, daily limit, cooldown.
-- Probes only for models in the live catalog; missing models are not probed.
-- A batch of 10 models per run (`--probe-budget`), rotating to models that have
-  not been checked in a long time.
-- A 3-second pause plus random jitter between requests.
-- Daily limit of 80 probes.
-- On `catalog_probe_detected` or `token_concurrency_limit`, the run stops
-  immediately and the tool enters a 6-hour cooldown; no more false `dead` results.
-- `--probe-model <model>` — probe a single model.
-- `--probe-reset` — clear the probe pause.
-- Errors are saved in metrics (`msg`) and shown in the test table.
+- Модуль `guard.py`: бюджет проб, ротация, суточный лимит, cooldown.
+- Пробы только по моделям из живого каталога; пропавшие не зондируются.
+- Порция 10 моделей за прогон (`--probe-budget`), ротация «кого давно
+  не проверяли».
+- Пауза 3 секунды + случайный разброс между запросами.
+- Суточный лимит 80 проб.
+- При `catalog_probe_detected` или `token_concurrency_limit` прогон сразу
+  останавливается, инструмент уходит в 6-часовой cooldown; ложных `dead`
+  больше нет.
+- `--probe-model <model>` — проверить одну модель.
+- `--probe-reset` — снять паузу проб.
+- Ошибки сохраняются в метриках (`msg`) и видны в таблице теста.
 
 ### Fixed
 
-- Installation: correct build backend and version reading after `pip install`.
-- `--json`, `--export-html`, and `--export-csv` write to stdout when called
-  without an argument.
-- The dashboard listens on `127.0.0.1` by default; a clear message is shown when
-  the port is in use.
-- `--test` in an interactive terminal actually runs the test instead of opening
-  the menu.
+- Установка: корректный build-backend и чтение версии после `pip install`.
+- `--json`, `--export-html` и `--export-csv` без аргумента пишут в stdout.
+- Дашборд по умолчанию слушает `127.0.0.1`; понятное сообщение при занятом
+  порту.
+- `--test` в интерактивном терминале действительно запускает тест, а не меню.
 
 ## [0.2.0-beta.1] - 2026-11-22
 
 ### Added
 
-- `--top N` — top models by TTFT.
-- `--stats` — overall statistics with a health score.
-- `--json`, `--export-html`, `--export-csv` — metric export.
-- `--history <model>` — ASCII chart of TTFT.
-- `--diff` — comparison with the latest config backup.
-- `--bench <model>` — benchmark across 3 tasks.
-- `--compare <A> <B>` — A/B comparison of models.
-- `--speed <model>` — measure tokens/s.
-- Desktop notifications about new and dead models.
-- `--webhook <URL>` — summary to Slack or Discord.
-- `--serve` — HTTP dashboard on localhost:9090.
-- `--config-check` — config validation.
-- `--prune-backups` — removal of old backups.
-- Automatic rollback when the config is corrupted.
-- `--fuzzy <query>` — search and recommendations.
-- `--filter <tag>` and `--tag <model> <tag>` — model tags.
-- `--info <model>` — detailed information.
-- `--lifetime` — model lifetimes.
-- `--watch` — watch mode.
-- `--anomalies` — anomaly detection.
-- `--group-by-owner` — grouping by provider.
-- Health score — an overall score for the provider.
-- Model fingerprint (`system_fingerprint`).
+- `--top N` — топ моделей по TTFT.
+- `--stats` — общая статистика с health score.
+- `--json`, `--export-html`, `--export-csv` — экспорт метрик.
+- `--history <model>` — ASCII-график TTFT.
+- `--diff` — сравнение с последним бэкапом конфига.
+- `--bench <model>` — бенчмарк на 3 задачах.
+- `--compare <A> <B>` — A/B сравнение моделей.
+- `--speed <model>` — замер tokens/s.
+- Desktop-уведомления о новых и умерших моделях.
+- `--webhook <URL>` — сводка в Slack или Discord.
+- `--serve` — HTTP-дашборд на localhost:9090.
+- `--config-check` — проверка конфига.
+- `--prune-backups` — удаление старых бэкапов.
+- Авто-rollback при битом конфиге.
+- `--fuzzy <query>` — поиск и рекомендация.
+- `--filter <tag>` и `--tag <model> <tag>` — теги моделей.
+- `--info <model>` — детальная информация.
+- `--lifetime` — время жизни моделей.
+- `--watch` — режим наблюдения.
+- `--anomalies` — поиск аномалий.
+- `--group-by-owner` — группировка по провайдеру.
+- Health score — общий балл провайдера.
+- Fingerprint модели (`system_fingerprint`).
 
 ### Changed
 
-- Complete overhaul: from a monolithic script to the `rb-tui` pip package.
-- 13 modules in `rb_tui/` with clear separation of responsibilities.
-- The systemd timer runs every hour instead of once a day.
+- Полная переработка: из монолитного скрипта в pip-пакет `rb-tui`.
+- 13 модулей в `rb_tui/` с чётким разделением ответственности.
+- Systemd-таймер запускается каждый час вместо раза в день.
 
 ## [0.1.0] - 2026-10-25
 
 ### Added
 
-- First release: the monolithic `reformboss-tui` script.
-- Reconciliation of the ReformBoss catalog with `opencode.json`.
-- Interactive TUI with `fzf`.
+- Первая версия: монолитный скрипт `reformboss-tui`.
+- Сверка каталога ReformBoss с `opencode.json`.
+- Интерактивный TUI с `fzf`.
 - `--sync`, `--report`, `--test`.
-- TTFT measurements and metric history.
+- TTFT-замеры и история метрик.
 
 [unreleased]: https://github.com/JeySerYT/rb-tui/compare/v0.7.0-beta.2...HEAD
 [0.7.0-beta.2]: https://github.com/JeySerYT/rb-tui/compare/v0.7.0-beta.1...v0.7.0-beta.2
