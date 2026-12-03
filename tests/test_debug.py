@@ -62,6 +62,9 @@ class DebugLogTest(unittest.TestCase):
         self.assertTrue(any("первое" in line for line in lines))
         self.assertTrue(any("второе" in line for line in lines))
 
+    def test_clean_strips_ansi(self):
+        self.assertEqual(debug.clean("\x1b[31mошибка\x1b[0m"), "ошибка")
+
     def test_clear_removes_files(self):
         debug.event("agent", "цикл")
         self.assertTrue(os.path.isfile(debug.EVENT_LOG))

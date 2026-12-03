@@ -59,6 +59,11 @@ def _clip(text, limit=MAX_TEXT):
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+def clean(value):
+    """Текст для файлового журнала: без ANSI-цветов, секретов и домашнего пути."""
+    return _redact(value)
+
+
 def ensure_dir():
     """Создать каталог отладки. Ошибку не поднимаем: логи не должны ломать CLI."""
     try:

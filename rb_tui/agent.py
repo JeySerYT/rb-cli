@@ -48,7 +48,7 @@ def _rotate_log():
 
 def log_line(message, echo=False):
     """Одна строка в agent.log и событие в папке отладки."""
-    text = str(message)
+    text = debug.clean(message)
     line = f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} {text}"
     try:
         os.makedirs(CACHE, exist_ok=True)
