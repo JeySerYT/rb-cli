@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "rb-tui"
 dynamic = ["version"]
-description = "ReformBoss model catalog manager — sync, test, benchmark, dashboard"
+description = "ReformBoss model catalog manager – sync, test, benchmark, dashboard"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

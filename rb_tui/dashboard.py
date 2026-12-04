@@ -123,7 +123,7 @@ HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark">
-<title>ReformBoss — мониторинг моделей</title>
+<title>ReformBoss – мониторинг моделей</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e1012'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='12' fill='%23d6f264' text-anchor='middle'%3Erb%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -411,27 +411,27 @@ HTML = r"""<!DOCTYPE html>
     </div>
     <div class="top-right">
       <span class="live" id="live"><span class="dot" aria-hidden="true"></span>live</span>
-      <span class="updated" id="updated">—</span>
+      <span class="updated" id="updated">–</span>
       <button class="btn" id="refresh" type="button">Обновить</button>
     </div>
   </header>
 
   <main>
     <dl class="kpis" aria-label="Ключевые показатели">
-      <div class="kpi"><dt>Моделей</dt><dd id="kpi-models">—</dd></div>
-      <div class="kpi kpi--health"><dt>Health</dt><dd id="kpi-health">—</dd></div>
-      <div class="kpi kpi--ok"><dt>Stable</dt><dd id="kpi-stable">—</dd></div>
-      <div class="kpi kpi--warn"><dt>Unstable</dt><dd id="kpi-unstable">—</dd></div>
-      <div class="kpi kpi--bad"><dt>Dead</dt><dd id="kpi-dead">—</dd></div>
-      <div class="kpi"><dt>Ср. TTFT</dt><dd id="kpi-ttft">—</dd></div>
-      <div class="kpi"><dt>Ср. TTS</dt><dd id="kpi-tts">—</dd></div>
-      <div class="kpi"><dt>Ср. TPS</dt><dd id="kpi-tps">—</dd></div>
+      <div class="kpi"><dt>Моделей</dt><dd id="kpi-models">–</dd></div>
+      <div class="kpi kpi--health"><dt>Health</dt><dd id="kpi-health">–</dd></div>
+      <div class="kpi kpi--ok"><dt>Stable</dt><dd id="kpi-stable">–</dd></div>
+      <div class="kpi kpi--warn"><dt>Unstable</dt><dd id="kpi-unstable">–</dd></div>
+      <div class="kpi kpi--bad"><dt>Dead</dt><dd id="kpi-dead">–</dd></div>
+      <div class="kpi"><dt>Ср. TTFT</dt><dd id="kpi-ttft">–</dd></div>
+      <div class="kpi"><dt>Ср. TTS</dt><dd id="kpi-tts">–</dd></div>
+      <div class="kpi"><dt>Ср. TPS</dt><dd id="kpi-tps">–</dd></div>
     </dl>
 
     <section class="panel" aria-labelledby="models-title">
       <div class="panel-head">
         <h2 id="models-title">Модели</h2>
-        <span class="count" id="count">—</span>
+        <span class="count" id="count">–</span>
       </div>
       <div class="toolbar">
         <div class="search">
@@ -532,7 +532,7 @@ HTML = r"""<!DOCTYPE html>
   }
 
   function num(value, digits) {
-    if (value === null || value === undefined) return "—";
+    if (value === null || value === undefined) return "–";
     return Number(value).toLocaleString("ru-RU", {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
@@ -541,7 +541,7 @@ HTML = r"""<!DOCTYPE html>
 
   function unit(value, suffix) {
     return value === null || value === undefined
-      ? '<span class="muted">—</span>'
+      ? '<span class="muted">–</span>'
       : num(value, suffix === " tok/s" ? 1 : 3) + `<span class="unit">${suffix}</span>`;
   }
 
@@ -561,7 +561,7 @@ HTML = r"""<!DOCTYPE html>
 
   function fmt(value, digits, suffix) {
     return value === null || value === undefined
-      ? "—"
+      ? "–"
       : num(value, digits) + (suffix || "");
   }
 
@@ -709,9 +709,9 @@ HTML = r"""<!DOCTYPE html>
 
     drawerBody.innerHTML = `
       <dl class="detail-kpis">
-        <div><dt>Статус</dt><dd class="${s.status === "stable" ? "v-ok" : (s.status === "dead" ? "v-bad" : "v-warn")}">${esc(s.status || "—")}</dd></div>
-        <div><dt>Success</dt><dd>${s.success_rate != null ? s.success_rate + "%" : "—"}</dd></div>
-        <div><dt>Проверок</dt><dd>${s.total ?? "—"}</dd></div>
+        <div><dt>Статус</dt><dd class="${s.status === "stable" ? "v-ok" : (s.status === "dead" ? "v-bad" : "v-warn")}">${esc(s.status || "–")}</dd></div>
+        <div><dt>Success</dt><dd>${s.success_rate != null ? s.success_rate + "%" : "–"}</dd></div>
+        <div><dt>Проверок</dt><dd>${s.total ?? "–"}</dd></div>
         <div><dt>Ср. TTFT</dt><dd>${fmt(s.avg_ttft, 3, "s")}</dd></div>
         <div><dt>Ср. TTS</dt><dd>${fmt(s.avg_tts, 3, "s")}</dd></div>
         <div><dt>Ср. TPS</dt><dd>${fmt(s.avg_tps, 1)}</dd></div>
@@ -859,12 +859,12 @@ HTML = r"""<!DOCTYPE html>
 def serve(host="127.0.0.1", port=9090):
     """Запустить HTTP-дашборд."""
     if host not in ("127.0.0.1", "localhost", "::1"):
-        print(y(f"  ⚠ {host} — дашборд без авторизации будет доступен по сети"))
+        print(y(f"  ⚠ {host} – дашборд без авторизации будет доступен по сети"))
         print(y("    для локальной работы оставь --serve-host 127.0.0.1"))
     try:
         server = ThreadingHTTPServer((host, port), DashboardHandler)
     except OSError as e:
-        print(f"  ❌ не смог занять {host}:{port} — {e}")
+        print(f"  ❌ не смог занять {host}:{port} – {e}")
         print("  порт занят? укажи другой: rb-tui --serve --serve-port 9091")
         return
     print(f"  🌐 Дашборд: http://{host}:{port}")

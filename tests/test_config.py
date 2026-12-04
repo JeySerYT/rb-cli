@@ -18,7 +18,7 @@ import unittest
 # === from test_config.py ===
 
 BASE = """{
-  // чужой провайдер стоит первым — его трогать нельзя
+  // чужой провайдер стоит первым – его трогать нельзя
   "providers": {
     "other": {
       "models": {
@@ -49,7 +49,7 @@ class ConfigTest(unittest.TestCase):
         with open(self.key, "w", encoding="utf-8") as f:
             f.write("secret\n")
         os.chmod(self.key, 0o600)
-        # Путь на Windows содержит обратные слэши — в JSON их надо экранировать.
+        # Путь на Windows содержит обратные слэши – в JSON их надо экранировать.
         with open(self.path, "w", encoding="utf-8") as f:
             f.write(BASE % self.key.replace("\\", "\\\\"))
         for patcher in (
@@ -195,7 +195,7 @@ class ConfigDirsTest(unittest.TestCase):
         env = {"XDG_CONFIG_HOME": os.path.join(home, ".config-custom")}
         dirs = paths.config_dirs("linux", env=env, home=home)
         self.assertEqual(dirs[0], os.path.join(env["XDG_CONFIG_HOME"], "opencode"))
-        # На Windows разделитель в путях другой — сравниваем нормализованные.
+        # На Windows разделитель в путях другой – сравниваем нормализованные.
         self.assertIn(
             os.path.normpath(os.path.join(os.sep, "etc", "opencode")),
             [os.path.normpath(d) for d in dirs],
@@ -463,7 +463,7 @@ class SanitizeTest(unittest.TestCase):
     def test_replaces_home_directory(self):
         home = os.path.expanduser("~")
         if home == "/":
-            self.skipTest("домашний каталог — корень")
+            self.skipTest("домашний каталог – корень")
         self.assertTrue(crash.sanitize(home + "/project").startswith("~"))
 
     def test_strips_ansi(self):

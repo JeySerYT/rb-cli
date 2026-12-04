@@ -61,7 +61,7 @@ def probe_with_metrics(base, key, model, retries=1):
     """Тест доступности модели + замер TTFT, TTS, total_time, tokens.
 
     Повторяем только транзиентные 5xx/таймауты. На защиту API не повторяем,
-    а сразу сообщаем наверх — иначе ретраи только усугубляют блокировку.
+    а сразу сообщаем наверх – иначе ретраи только усугубляют блокировку.
     """
     retry_words = ("502", "503", "504", "timeout", "timed out", "overload", "busy")
     for attempt in range(retries + 1):
@@ -117,7 +117,7 @@ def probe_all(base, key, models, delay=None, budget=None, progress=False):
 
 def _probe_once(base, key, model, stream=True):
     """Один запрос к модели. Возвращает кортеж (status, ttft, tts, total,
-    tokens, fp, msg) — совместимый формат для CLI и тестов."""
+    tokens, fp, msg) – совместимый формат для CLI и тестов."""
     prompt = PROBE_PROMPT
     r = stream_request(base, key, model, prompt, max_tokens=PROBE_MAX_TOKENS,
                        stream=stream)
@@ -129,7 +129,7 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
                    timeout=60, include_usage=True):
     """Один запрос к модели. Возвращает словарь с метриками и текстом ответа.
 
-    TTFT — время до первого контент-чанка, TTS — до второго.
+    TTFT – время до первого контент-чанка, TTS – до второго.
     Для нестримингового ответа TTS/TPS не вычисляются: замерять там нечего.
     `include_usage` просит шлюз прислать точное число completion_tokens:
     без него TPS считается по числу SSE-чанков и врёт.
@@ -175,7 +175,7 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
             usage = j["usage"] or {}
             tokens = usage.get("completion_tokens") or usage.get("total_tokens", 0)
         fp = j.get("system_fingerprint", "")
-        # без стрима TTFT измерить нельзя — показываем полное время
+        # без стрима TTFT измерить нельзя – показываем полное время
         return _result(
             "OK", ttft=total, total=total, tokens=tokens, chars=len(content),
             content=content, fp=fp,
@@ -191,13 +191,13 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         msg = str(msg)[:80]
         if stream and include_usage and e.code in (400, 422) \
                 and "stream_options" in msg.lower():
-            # шлюз не понимает stream_options — повторяем без точного usage
+            # шлюз не понимает stream_options – повторяем без точного usage
             return stream_request(
                 base, key, model, prompt, max_tokens=max_tokens,
                 stream=True, timeout=timeout, include_usage=False,
             )
         if stream and e.code in (400, 404, 422) and "stream" in msg.lower():
-            # провайдер не умеет стриминг — повторяем обычным запросом
+            # провайдер не умеет стриминг – повторяем обычным запросом
             return stream_request(
                 base, key, model, prompt, max_tokens=max_tokens,
                 stream=False, timeout=timeout,
@@ -243,7 +243,7 @@ def effective_tps(r):
 def _read_stream(resp, start):
     """Разобрать SSE-поток. Возвращает (ttft, tts, total, tokens, chars, text, fp).
 
-    tokens — число контент-чанков: оценка именно сгенерированных токенов,
+    tokens – число контент-чанков: оценка именно сгенерированных токенов,
     без токенов промпта (usage в стриме обычно отсутствует).
     """
     first = None

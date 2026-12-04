@@ -86,7 +86,7 @@ def save_state(state):
 
 
 def cooldown_remaining(state=None):
-    """Сколько секунд осталось до конца cooldown (0 — можно пробовать)."""
+    """Сколько секунд осталось до конца cooldown (0 – можно пробовать)."""
     state = state or load_state()
     return max(0, int(state.get("cooldown_until", 0) - time.time()))
 
@@ -155,7 +155,7 @@ def clamp_budget(budget):
 def pick_targets(live, budget=None):
     """Выбрать модели для прогона: только из каталога, кого давно не проверяли.
 
-    Возвращает список не длиннее budget. Порядок — от самой «забытой».
+    Возвращает список не длиннее budget. Порядок – от самой «забытой».
     """
     budget = DEFAULT_BUDGET if budget is None else budget
     state = load_state()
@@ -167,15 +167,15 @@ def pick_targets(live, budget=None):
         return now - ts if ts else float("inf")
 
     ordered = sorted(live, key=lambda m: (-age(m), m))
-    # непроверенные (age = inf) идут первыми, дальше — самые «забытые»
+    # непроверенные (age = inf) идут первыми, дальше – самые «забытые»
     return ordered[:budget]
 
 
 def mark_probed(models, count=None):
     """Запомнить, когда модели проверяли в последний раз.
 
-    count — сколько реальных запросов ушло (bench/compare тратят несколько
-    запросов на одну модель). По умолчанию — по одному на модель.
+    count – сколько реальных запросов ушло (bench/compare тратят несколько
+    запросов на одну модель). По умолчанию – по одному на модель.
     """
     state = load_state()
     now = time.time()

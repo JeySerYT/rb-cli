@@ -20,7 +20,7 @@ from rb_tui.utils import g, r, y, dim, bold
 
 
 def reserve_probes(count, models=None):
-    """Проверить cooldown и бюджет до запросов; списание — через commit()."""
+    """Проверить cooldown и бюджет до запросов; списание – через commit()."""
     ok, msg = guard.can_reserve(count)
     if not ok:
         prefix = "  ⏸ " if "на паузе" in msg else "  "
@@ -70,7 +70,7 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
         left = guard.set_cooldown(reason=str(e.msg)[:80])
         print(r(f"  ⛔ API включил защиту: {e.msg}"))
         print(y(f"  прогон остановлен, пробы на паузе {guard.human_left(left)}."))
-        print(dim(f"  проверено до срабатывания: {len(results)} — пишу только их."))
+        print(dim(f"  проверено до срабатывания: {len(results)} – пишу только их."))
         debug.error("probe", f"API включил защиту: {e.msg}",
                     cooldown=left, done=len(results))
 

@@ -155,7 +155,7 @@ def fetch_latest(timeout=TIMEOUT):
     checksum = assets.get(name + ".sha256")
     if not checksum:
         raise UpdateError(
-            f"в релизе {version} нет {name}.sha256 — обновление отменено"
+            f"в релизе {version} нет {name}.sha256 – обновление отменено"
         )
     return version, assets[name], checksum
 
@@ -202,7 +202,7 @@ def _ttl():
 
 
 def check_cached(ttl=None, timeout=CHECK_TIMEOUT):
-    """Проверить обновление с кешем. None — обновлений нет или сеть недоступна.
+    """Проверить обновление с кешем. None – обновлений нет или сеть недоступна.
 
     Результат живёт TTL (по умолчанию час), чтобы не упираться в лимит
     GitHub API при частых запусках. Неудачная проверка тоже кешируется:
@@ -306,7 +306,7 @@ def current_binary():
     """Путь к исполняемому файлу, если это standalone-бинарник."""
     if not getattr(sys, "frozen", False):
         raise UpdateError(
-            "это запуск из исходников — обновлять нечего. "
+            "это запуск из исходников – обновлять нечего. "
             "Для standalone-версии используй установленный rb-tui."
         )
     return os.path.realpath(sys.executable)

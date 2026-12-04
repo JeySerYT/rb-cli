@@ -5,7 +5,7 @@ import re
 
 
 def _read_version():
-    # В исходниках VERSION — источник истины, даже если рядом лежит старый
+    # В исходниках VERSION – источник истины, даже если рядом лежит старый
     # egg-info от предыдущей сборки. В бинарнике VERSION лежит внутри пакета.
     here = os.path.dirname(os.path.abspath(__file__))
     for candidate in (

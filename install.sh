@@ -53,7 +53,7 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 if [ -n "${RB_TUI_BASE_URL:-}" ]; then
     base="$RB_TUI_BASE_URL"
 elif [ "$VERSION" = "latest" ]; then
-    # У проектов только с бетами нет /releases/latest — берём первый из API.
+    # У проектов только с бетами нет /releases/latest – берём первый из API.
     if download "$tmp/releases.json" \
         "https://api.github.com/repos/${REPO}/releases?per_page=1"; then
         tag="$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$tmp/releases.json" | head -1)"
@@ -93,7 +93,7 @@ if [ "$chosen" != "$asset" ]; then
     asset="$chosen"
 fi
 
-# sha256sum есть в Linux и в coreutils на macOS, shasum -a 256 — всегда в macOS.
+# sha256sum есть в Linux и в coreutils на macOS, shasum -a 256 – всегда в macOS.
 check_sha256() {
     if command -v sha256sum >/dev/null 2>&1; then
         (cd "$1" && sha256sum -c "$2" >/dev/null)
@@ -110,12 +110,12 @@ if download "$tmp/$asset.sha256" "$base/$asset.sha256" 2>/dev/null; then
     else
         rc=$?
         if [ "$rc" -eq 2 ]; then
-            die "нет sha256sum или shasum — проверить целостность нечем"
+            die "нет sha256sum или shasum – проверить целостность нечем"
         fi
         die "контрольная сумма не совпала"
     fi
 else
-    die "нет файла контрольной суммы $asset.sha256 — установка отменена"
+    die "нет файла контрольной суммы $asset.sha256 – установка отменена"
 fi
 
 tar -xzf "$tmp/$asset" -C "$tmp" rb-tui || die "архив повреждён"

@@ -254,7 +254,7 @@ def _should_notify(key, hours=DEDUP_HOURS):
 
 
 def notify_stable_to_dead(metrics):
-    """Если stable-модель стала dead — уведомить (не чаще раза в сутки)."""
+    """Если stable-модель стала dead – уведомить (не чаще раза в сутки)."""
     for mid in metrics:
         if model_status(metrics, mid) != "dead":
             continue

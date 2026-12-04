@@ -33,11 +33,11 @@ with `***` if they are needed for demonstration.
 
 ## Out of Scope
 
-- vulnerabilities in the ReformBoss API and OpenCode itself — report them to their authors;
+- vulnerabilities in the ReformBoss API and OpenCode itself – report them to their authors;
 - local access to the user's machine and stolen keys;
 - social engineering and phishing links.
 
 ## Timeline
 
-I acknowledge receipt within 3 business days, assessment and plan — within 10,
-fix — within 30. If the case is more complex, I will let you know in advance.
+I acknowledge receipt within 3 business days, assessment and plan – within 10,
+fix – within 30. If the case is more complex, I will let you know in advance.

@@ -246,7 +246,7 @@ def _prompt(url, body):
             return
         if answer in ("n", "no", "н"):
             return
-        print("  Enter — открыть, v — показать, n — выйти")
+        print("  Enter – открыть, v – показать, n – выйти")
 
 
 def handle(exc_type, exc, tb=None):

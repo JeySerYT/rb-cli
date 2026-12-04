@@ -49,7 +49,7 @@ mocks. If you add behavior, add a test that fails without the change.
 ## Commits and pull requests
 
 - One commit per logical change.
-- Message format — Conventional Commits: `fix(probe): …`, `feat(cli): …`.
+- Message format – Conventional Commits: `fix(probe): …`, `feat(cli): …`.
 - In the commit body, explain why the change is needed and how it was tested.
 - In the PR, fill out the template: what changes, why, and how it was tested.
 - Before submitting, update CHANGELOG if the change is user-visible.
