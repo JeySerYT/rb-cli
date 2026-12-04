@@ -44,7 +44,7 @@ def fail(message, code=1):
 def _build_parser():
     parser = argparse.ArgumentParser(
         prog="rb-tui",
-        description="ReformBoss model catalog manager — sync, test, benchmark, dashboard",
+        description="ReformBoss model catalog manager – sync, test, benchmark, dashboard",
     )
     parser.add_argument("--version", action="store_true", help="Показать версию")
     parser.add_argument("--sync", action="store_true",
@@ -69,11 +69,11 @@ def _build_parser():
                         help="Тренд TTFT/TTS/TPS по полной истории")
     parser.add_argument("--stats", action="store_true", help="Общая статистика")
     parser.add_argument("--json", nargs="?", const="", type=str, default=None,
-                        help="Экспорт метрик в JSON (без пути — в stdout)")
+                        help="Экспорт метрик в JSON (без пути – в stdout)")
     parser.add_argument("--export-html", nargs="?", const="", type=str, default=None,
-                        help="Экспорт HTML-отчёта (без пути — в stdout)")
+                        help="Экспорт HTML-отчёта (без пути – в stdout)")
     parser.add_argument("--export-csv", nargs="?", const="", type=str, default=None,
-                        help="Экспорт CSV (без пути — в stdout)")
+                        help="Экспорт CSV (без пути – в stdout)")
     parser.add_argument("--history", type=str, default=None, metavar="MODEL",
                         help="История TTFT модели (ASCII-график)")
     parser.add_argument("--diff", action="store_true", help="Diff с последним бэкапом")
@@ -770,7 +770,7 @@ def main(argv=None):
                     f"продолжу завтра"))
             return
         if mid not in live:
-            print(r(f"  {mid} нет в каталоге API — проверять бессмысленно"))
+            print(r(f"  {mid} нет в каталоге API – проверять бессмысленно"))
             return
         status, ttft, tts, total, tokens, fp, msg = probe_with_metrics(base, key, mid)
         if status == "THROTTLE":

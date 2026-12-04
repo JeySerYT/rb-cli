@@ -115,7 +115,7 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ### Fixed
 
-- `system_fingerprint` is extracted from SSE — model substitution detection works again.
+- `system_fingerprint` is extracted from SSE – model substitution detection works again.
 - Success rates in alerts and webhooks are displayed as percentages.
 - HTML/CSV export escapes data and suppresses formulas.
 - The installer aborts the installation when the checksum file is missing.
@@ -154,7 +154,7 @@ and errors are reported in Issues using a template.
 
 - `rb_tui/console.py`: UTF-8 output with `errors="replace"`, ANSI via
   `SetConsoleMode`, and an Enter pause before the window closes.
-- The API key is read as `utf-8-sig` — a BOM from Notepad no longer causes a 401.
+- The API key is read as `utf-8-sig` – a BOM from Notepad no longer causes a 401.
 - `os.replace` is retried if the file is locked by an antivirus or a second instance.
 - Model selection without `fzf`: numbers `1,3,5`, range `2-4`, `all`.
 
@@ -163,7 +163,7 @@ and errors are reported in Issues using a template.
 - Desktop notifications on macOS (`osascript`) and Windows (toast via PowerShell).
 - Crash reports: the three most recent `crash-*.log` files, a secrets sanitizer,
   `--diag`, and `--report-bug`.
-- A GitHub Issue form with a pre-filled body — no token is baked into the binary.
+- A GitHub Issue form with a pre-filled body – no token is baked into the binary.
 - The `RB_TUI_NO_REPORT_PROMPT` and `RB_TUI_NO_CRASH_HOOK` variables.
 - The `.github/ISSUE_TEMPLATE/bug_report.md` template.
 
@@ -213,11 +213,11 @@ Honest numbers, full history, and dashboard v2.
 
 ### Added
 
-- `--trend <model>` — TTFT/TTS/TPS sparklines across the entire history.
-- `--prune-metrics [N]` — history retention, 90 days by default.
+- `--trend <model>` – TTFT/TTS/TPS sparklines across the entire history.
+- `--prune-metrics [N]` – history retention, 90 days by default.
 - `--sort ttft|tps|rate|combined` for `--top`.
 - `--watch-interval`, `--watch-runs`, and passing `--probe-budget` to `--watch`.
-- `--test-notify` — diagnostics for desktop notifications.
+- `--test-notify` – diagnostics for desktop notifications.
 - `--config-check` verifies the key file, 600 permissions, baseURL, empty model
   names, and divergence from the latest catalog.
 - Webhooks: correct payloads for Slack, Discord, and generic, with retries.
@@ -237,7 +237,7 @@ Honest numbers, full history, and dashboard v2.
 ### Changed
 
 - `--bench` (3 requests), `--compare` (6), and `--speed` (1) check and deduct the
-  daily budget via the guard — the limit cannot be bypassed with another flag.
+  daily budget via the guard – the limit cannot be bypassed with another flag.
 - TPS is calculated by a single formula everywhere: `tokens / total`; the terminal
   and dashboard no longer show different numbers.
 - `--bench` and `--compare` now use streaming: TTFT, TTS, and TPS instead of full
@@ -262,7 +262,7 @@ Honest numbers, full history, and dashboard v2.
 ### Fixed
 
 - Truncated JSON after a crash no longer loses history.
-- On Windows, the update is applied immediately after exit — a running `.exe`
+- On Windows, the update is applied immediately after exit – a running `.exe`
   cannot be overwritten in place.
 
 ## [0.4.0-beta.1] - 2026-11-22
@@ -296,15 +296,15 @@ Installation without Python and not only via pip.
 
 - Standalone binary built with PyInstaller: `packaging/rb-tui.spec`, 12 MB,
   no Python required.
-- `install.sh` — one-command installation via `curl … | sh` with sha256 verification.
+- `install.sh` – one-command installation via `curl … | sh` with sha256 verification.
 - GitHub Actions: releases for `linux-x86_64`, `linux-arm64`, `darwin-arm64`,
   `windows-x86_64`.
 - GitHub Actions: tests on Python 3.10, 3.12, and 3.14.
-- `scripts/build-binary.sh` — local build of a release archive.
+- `scripts/build-binary.sh` – local build of a release archive.
 
 ### Changed
 
-- README: four installation methods — curl, binary, uv, pip.
+- README: four installation methods – curl, binary, uv, pip.
 
 ## [0.2.0-beta.3] - 2026-11-22
 
@@ -336,8 +336,8 @@ Gentle testing: the tool no longer looks like a mass API polling operation.
 - Daily limit of 80 probes.
 - On `catalog_probe_detected` or `token_concurrency_limit`, the run stops
   immediately and the tool enters a 6-hour cooldown; no more false `dead` results.
-- `--probe-model <model>` — probe a single model.
-- `--probe-reset` — clear the probe pause.
+- `--probe-model <model>` – probe a single model.
+- `--probe-reset` – clear the probe pause.
 - Errors are saved in metrics (`msg`) and shown in the test table.
 
 ### Fixed
@@ -354,28 +354,28 @@ Gentle testing: the tool no longer looks like a mass API polling operation.
 
 ### Added
 
-- `--top N` — top models by TTFT.
-- `--stats` — overall statistics with a health score.
-- `--json`, `--export-html`, `--export-csv` — metric export.
-- `--history <model>` — ASCII chart of TTFT.
-- `--diff` — comparison with the latest config backup.
-- `--bench <model>` — benchmark across 3 tasks.
-- `--compare <A> <B>` — A/B comparison of models.
-- `--speed <model>` — measure tokens/s.
+- `--top N` – top models by TTFT.
+- `--stats` – overall statistics with a health score.
+- `--json`, `--export-html`, `--export-csv` – metric export.
+- `--history <model>` – ASCII chart of TTFT.
+- `--diff` – comparison with the latest config backup.
+- `--bench <model>` – benchmark across 3 tasks.
+- `--compare <A> <B>` – A/B comparison of models.
+- `--speed <model>` – measure tokens/s.
 - Desktop notifications about new and dead models.
-- `--webhook <URL>` — summary to Slack or Discord.
-- `--serve` — HTTP dashboard on localhost:9090.
-- `--config-check` — config validation.
-- `--prune-backups` — removal of old backups.
+- `--webhook <URL>` – summary to Slack or Discord.
+- `--serve` – HTTP dashboard on localhost:9090.
+- `--config-check` – config validation.
+- `--prune-backups` – removal of old backups.
 - Automatic rollback when the config is corrupted.
-- `--fuzzy <query>` — search and recommendations.
-- `--filter <tag>` and `--tag <model> <tag>` — model tags.
-- `--info <model>` — detailed information.
-- `--lifetime` — model lifetimes.
-- `--watch` — watch mode.
-- `--anomalies` — anomaly detection.
-- `--group-by-owner` — grouping by provider.
-- Health score — an overall score for the provider.
+- `--fuzzy <query>` – search and recommendations.
+- `--filter <tag>` and `--tag <model> <tag>` – model tags.
+- `--info <model>` – detailed information.
+- `--lifetime` – model lifetimes.
+- `--watch` – watch mode.
+- `--anomalies` – anomaly detection.
+- `--group-by-owner` – grouping by provider.
+- Health score – an overall score for the provider.
 - Model fingerprint (`system_fingerprint`).
 
 ### Changed

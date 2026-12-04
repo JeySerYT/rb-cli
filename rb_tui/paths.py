@@ -112,7 +112,7 @@ def discover_config(system=None, env=None, home=None):
     """Путь к конфигу, который использует OpenCode.
 
     Явный `RB_TUI_CONFIG` важнее всего. Иначе берём первый существующий файл,
-    но если провайдер reformboss нашёлся в другом — предпочитаем его: иначе
+    но если провайдер reformboss нашёлся в другом – предпочитаем его: иначе
     правки уйдут в пустой или чужой конфиг, который перекрывает нужный.
     """
     env = os.environ if env is None else env
@@ -141,7 +141,7 @@ def searched_paths(system=None, env=None, home=None):
 
 
 def cache_dir(system=None, env=None, home=None):
-    """Каталог кеша rb-tui: на Windows — LOCALAPPDATA, иначе прежний XDG-путь.
+    """Каталог кеша rb-tui: на Windows – LOCALAPPDATA, иначе прежний XDG-путь.
 
     XDG-путь на Linux и macOS не меняем, чтобы не потерять накопленные метрики.
     """

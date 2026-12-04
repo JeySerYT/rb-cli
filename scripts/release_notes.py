@@ -3,7 +3,7 @@
 
     python scripts/release_notes.py v0.5.0-beta.2 > notes.md
 
-Если секции нет, возвращает код 1 — CI тогда использует запасной вариант.
+Если секции нет, возвращает код 1 – CI тогда использует запасной вариант.
 """
 
 import re
@@ -15,7 +15,7 @@ def extract(text, version):
     version = (version or "").strip().lstrip("v")
     if not version:
         return ""
-    # Заголовок — `## 1.2.3`; старые записи с `## [1.2.3] - 2026-01-01` тоже читаются.
+    # Заголовок – `## 1.2.3`; старые записи с `## [1.2.3] - 2026-01-01` тоже читаются.
     pattern = re.compile(
         rf"^##[ \t]+\[?v?{re.escape(version)}\]?(?![\w.-]).*?(?=^##[ \t]|\Z)",
         re.MULTILINE | re.DOTALL,

@@ -11,7 +11,7 @@ from rb_tui.utils import (
 
 
 def _parse_ts(value):
-    """Метка времени со смещением; старые записи без смещения — локальные."""
+    """Метка времени со смещением; старые записи без смещения – локальные."""
     if not isinstance(value, str) or not value:
         raise ValueError("нет метки времени")
     try:
@@ -94,7 +94,7 @@ def record_metric(metrics, model_id, status, ttft, total_time, tokens,
 def load_history(model_id=None, limit=None):
     """Прочитать полную историю из JSONL.
 
-    limit — только последние N записей (для одного графика/карточки).
+    limit – только последние N записей (для одного графика/карточки).
     Если архива ещё нет, отдаём горячий хвост из metrics.json.
     """
     entries = []
@@ -390,7 +390,7 @@ def find_anomalies(metrics, threshold=1.5, min_delta=0.3):
                     "recent_rate": round(recent_rate, 2),
                 })
 
-        # Смена fingerprint — сигнал, что под тем же именем отдают другую модель.
+        # Смена fingerprint – сигнал, что под тем же именем отдают другую модель.
         fp_change = None
         for h in reversed(hist[-5:]):
             if h.get("fp_changed"):

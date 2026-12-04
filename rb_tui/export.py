@@ -86,13 +86,13 @@ def export_html(path=None):
             "unknown": "#6b7280",
         }.get(s["status"], "#6b7280")
 
-        avg_t = s["avg_ttft"] or "—"
+        avg_t = s["avg_ttft"] or "–"
         ttft_bar = ""
         if s["avg_ttft"]:
             bar_width = min(s["avg_ttft"] / 5 * 100, 100)
             ttft_bar = f'<div class="bar" style="width:{bar_width}%"></div>'
-        avg_s = s["avg_tts"] or "—"
-        avg_p = s["avg_tps"] or "—"
+        avg_s = s["avg_tts"] or "–"
+        avg_p = s["avg_tps"] or "–"
 
         first = escape(str(s["first_seen"]))
         last = escape(str(s["last_seen"]))

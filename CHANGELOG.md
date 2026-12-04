@@ -1,6 +1,6 @@
 # Changelog
 
-Все значимые изменения rb-tui. Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
+Все значимые изменения rb-tui. Формат – [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии – [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## [0.7.0-beta.3] - 2026-12-04
@@ -115,13 +115,13 @@
 
 ### Fixed
 
-- `system_fingerprint` извлекается из SSE — проверка подмены модели снова работает.
+- `system_fingerprint` извлекается из SSE – проверка подмены модели снова работает.
 - Проценты успешности в алертах и вебхуках показываются как проценты.
 - HTML/CSV-экспорт экранирует данные и подавляет формулы.
 - Установщик отменяет установку без файла контрольной суммы.
 - Бюджет проб списывается только после успешных запросов.
 - Метки времени метрик хранятся со смещением; старые записи читаются.
-- `install.sh`, `install.ps1` и `--update` работают, когда все релизы — pre-release.
+- `install.sh`, `install.ps1` и `--update` работают, когда все релизы – pre-release.
 - `{env:VAR}` в `apiKey` раскрывается из окружения и для проб, а не только в
   конфиге OpenCode; добавлены `REFORMBOSS_API_KEY` и `REFORMBOSS_API_BASE_URL`.
 - Команды без ключа (каталог, отчёт, экспорт) больше не падают на старте;
@@ -153,7 +153,7 @@
 
 - `rb_tui/console.py`: вывод в UTF-8 с `errors="replace"`, ANSI через
   `SetConsoleMode`, пауза Enter перед закрытием окна.
-- Ключ API читается как `utf-8-sig` — BOM из Блокнота больше не даёт 401.
+- Ключ API читается как `utf-8-sig` – BOM из Блокнота больше не даёт 401.
 - `os.replace` повторяется, если файл занят антивирусом или вторым экземпляром.
 - Выбор моделей без `fzf`: номера `1,3,5`, диапазон `2-4`, `all`.
 
@@ -162,7 +162,7 @@
 - Desktop-уведомления macOS (`osascript`) и Windows (toast через PowerShell).
 - Отчёты о падении: три последних `crash-*.log`, санитайзер секретов,
   `--diag` и `--report-bug`.
-- Форма Issue на GitHub с заполненным телом — токен в бинарник не вшивается.
+- Форма Issue на GitHub с заполненным телом – токен в бинарник не вшивается.
 - Переменные `RB_TUI_NO_REPORT_PROMPT` и `RB_TUI_NO_CRASH_HOOK`.
 - Шаблон `.github/ISSUE_TEMPLATE/bug_report.md`.
 
@@ -212,11 +212,11 @@
 
 ### Added
 
-- `--trend <model>` — спарклайны TTFT/TTS/TPS по всей истории.
-- `--prune-metrics [N]` — ретеншен истории, по умолчанию 90 дней.
+- `--trend <model>` – спарклайны TTFT/TTS/TPS по всей истории.
+- `--prune-metrics [N]` – ретеншен истории, по умолчанию 90 дней.
 - `--sort ttft|tps|rate|combined` для `--top`.
 - `--watch-interval`, `--watch-runs` и передача `--probe-budget` в `--watch`.
-- `--test-notify` — диагностика desktop-уведомлений.
+- `--test-notify` – диагностика desktop-уведомлений.
 - `--config-check` проверяет файл ключа, права 600, baseURL, пустые имена
   моделей и расхождение с последним каталогом.
 - Webhook: корректные payload для Slack, Discord и generic, с повторами.
@@ -236,7 +236,7 @@
 ### Changed
 
 - `--bench` (3 запроса), `--compare` (6) и `--speed` (1) проверяют и списывают
-  суточный бюджет через guard — лимит нельзя обойти другим флагом.
+  суточный бюджет через guard – лимит нельзя обойти другим флагом.
 - TPS считается по одной формуле везде: `tokens / total`; терминал и дашборд
   больше не показывают разные числа.
 - `--bench` и `--compare` переведены на стриминг: TTFT, TTS и TPS вместо
@@ -260,7 +260,7 @@
 ### Fixed
 
 - Обрезанный JSON при сбое больше не теряет историю.
-- На Windows обновление применяется сразу после выхода — запущенный `.exe`
+- На Windows обновление применяется сразу после выхода – запущенный `.exe`
   нельзя перезаписать на месте.
 
 ## [0.4.0-beta.1] - 2026-11-22
@@ -295,15 +295,15 @@
 
 - Standalone-бинарник на PyInstaller: `packaging/rb-tui.spec`, 12 МБ,
   Python не нужен.
-- `install.sh` — установка одной командой `curl … | sh` с проверкой sha256.
+- `install.sh` – установка одной командой `curl … | sh` с проверкой sha256.
 - GitHub Actions: релизы под `linux-x86_64`, `linux-arm64`, `darwin-arm64`,
   `windows-x86_64`.
 - GitHub Actions: тесты на Python 3.10, 3.12 и 3.14.
-- `scripts/build-binary.sh` — локальная сборка архива для релиза.
+- `scripts/build-binary.sh` – локальная сборка архива для релиза.
 
 ### Changed
 
-- README: четыре способа установки — curl, бинарник, uv, pip.
+- README: четыре способа установки – curl, бинарник, uv, pip.
 
 ## [0.2.0-beta.3] - 2026-11-22
 
@@ -337,8 +337,8 @@
 - При `catalog_probe_detected` или `token_concurrency_limit` прогон сразу
   останавливается, инструмент уходит в 6-часовой cooldown; ложных `dead`
   больше нет.
-- `--probe-model <model>` — проверить одну модель.
-- `--probe-reset` — снять паузу проб.
+- `--probe-model <model>` – проверить одну модель.
+- `--probe-reset` – снять паузу проб.
 - Ошибки сохраняются в метриках (`msg`) и видны в таблице теста.
 
 ### Fixed
@@ -353,28 +353,28 @@
 
 ### Added
 
-- `--top N` — топ моделей по TTFT.
-- `--stats` — общая статистика с health score.
-- `--json`, `--export-html`, `--export-csv` — экспорт метрик.
-- `--history <model>` — ASCII-график TTFT.
-- `--diff` — сравнение с последним бэкапом конфига.
-- `--bench <model>` — бенчмарк на 3 задачах.
-- `--compare <A> <B>` — A/B сравнение моделей.
-- `--speed <model>` — замер tokens/s.
+- `--top N` – топ моделей по TTFT.
+- `--stats` – общая статистика с health score.
+- `--json`, `--export-html`, `--export-csv` – экспорт метрик.
+- `--history <model>` – ASCII-график TTFT.
+- `--diff` – сравнение с последним бэкапом конфига.
+- `--bench <model>` – бенчмарк на 3 задачах.
+- `--compare <A> <B>` – A/B сравнение моделей.
+- `--speed <model>` – замер tokens/s.
 - Desktop-уведомления о новых и умерших моделях.
-- `--webhook <URL>` — сводка в Slack или Discord.
-- `--serve` — HTTP-дашборд на localhost:9090.
-- `--config-check` — проверка конфига.
-- `--prune-backups` — удаление старых бэкапов.
+- `--webhook <URL>` – сводка в Slack или Discord.
+- `--serve` – HTTP-дашборд на localhost:9090.
+- `--config-check` – проверка конфига.
+- `--prune-backups` – удаление старых бэкапов.
 - Авто-rollback при битом конфиге.
-- `--fuzzy <query>` — поиск и рекомендация.
-- `--filter <tag>` и `--tag <model> <tag>` — теги моделей.
-- `--info <model>` — детальная информация.
-- `--lifetime` — время жизни моделей.
-- `--watch` — режим наблюдения.
-- `--anomalies` — поиск аномалий.
-- `--group-by-owner` — группировка по провайдеру.
-- Health score — общий балл провайдера.
+- `--fuzzy <query>` – поиск и рекомендация.
+- `--filter <tag>` и `--tag <model> <tag>` – теги моделей.
+- `--info <model>` – детальная информация.
+- `--lifetime` – время жизни моделей.
+- `--watch` – режим наблюдения.
+- `--anomalies` – поиск аномалий.
+- `--group-by-owner` – группировка по провайдеру.
+- Health score – общий балл провайдера.
 - Fingerprint модели (`system_fingerprint`).
 
 ### Changed

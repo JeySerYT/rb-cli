@@ -339,7 +339,7 @@ def config_check():
     for mid in models:
         normal = mid.lower().strip()
         if normal in seen:
-            issues.append(f"⚠ Дубликат: '{mid}' — уже есть как '{seen[normal]}'")
+            issues.append(f"⚠ Дубликат: '{mid}' – уже есть как '{seen[normal]}'")
         seen[normal] = mid
         if not mid.strip():
             issues.append("⚠ Пустой идентификатор модели")

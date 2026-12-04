@@ -268,7 +268,7 @@ def prune_backups(days=30, dry_run=False):
 # ── fzf ──
 
 def fzf_multi(items, header, prompt):
-    """Выбрать несколько элементов. fzf, а без него — нумерованный список."""
+    """Выбрать несколько элементов. fzf, а без него – нумерованный список."""
     if not items:
         return []
     if shutil.which("fzf") is None:
@@ -309,14 +309,14 @@ def parse_selection(raw, count):
 def _numbered_pick(items, header, prompt):
     """Fallback без fzf: те же элементы, выбор номерами."""
     if not sys.stdin.isatty():
-        print(y("  fzf не установлен, а ввод не интерактивный — выбор пропущен"))
+        print(y("  fzf не установлен, а ввод не интерактивный – выбор пропущен"))
         print(dim("  установи fzf или запусти в терминале"))
         return []
     print(dim("  " + header))
     for number, item in enumerate(items, 1):
         print(f"  {number:>3}. {item}")
-    print(dim("  номера через запятую (1,3,5), диапазон 2-4, all — всё, "
-              "пусто — отмена"))
+    print(dim("  номера через запятую (1,3,5), диапазон 2-4, all – всё, "
+              "пусто – отмена"))
     try:
         raw = input(prompt)
     except (EOFError, KeyboardInterrupt):

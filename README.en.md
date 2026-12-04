@@ -7,6 +7,8 @@
 
 CLI and local dashboard for the ReformBoss model catalog.
 
+[Русский](README.md) | **English**
+
 - Auto-updates the catalog against your config: adds new models, removes stale ones.
 - Measures TTFT, TPS, and health score for every model.
 - Works with OpenCode, Claude Code, Cursor, Cline, Roo Code, Codex, Continue, aider.
@@ -39,8 +41,8 @@ rb-tui --top 10        # top by TTFT
 rb-tui --serve         # dashboard at http://127.0.0.1:9090
 ```
 
-Full command list: `rb-tui --help`. Common scenarios: [docs/guide.md](docs/guide.md).
+Full command list: `rb-tui --help`. Common scenarios: [docs/guide.en.md](docs/guide.en.md).
 
 ## License
 
-MIT — [LICENSE](LICENSE).
+MIT – [LICENSE](LICENSE).
