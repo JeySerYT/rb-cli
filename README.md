@@ -35,11 +35,12 @@ irm https://raw.githubusercontent.com/JeySerYT/rb-cli/main/install.ps1 | iex
 ## Быстрый старт
 
 ```bash
-rb-tui --setup         # ключ + конфиги агентов за один шаг
+rb-tui setup           # ключ + конфиги агентов за один шаг
 rb-tui                 # интерактивный режим
-rb-tui --test          # проверить модели
-rb-tui --top 10        # топ по TTFT
-rb-tui --serve         # дашборд на http://127.0.0.1:9090
+rb-tui test            # проверить модели
+rb-tui stats top 10    # топ по TTFT
+rb-tui serve           # дашборд на http://127.0.0.1:9090
+rb-tui serve stop      # и остановить его без поиска окна
 ```
 
 Полный список команд: `rb-tui --help`. Разбор основных сценариев – [docs/guide.md](docs/guide.md).

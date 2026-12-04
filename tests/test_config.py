@@ -4,6 +4,7 @@ from rb_tui import paths
 from rb_tui import settings
 from rb_tui import utils
 from unittest import mock
+from datetime import datetime
 import io
 import json
 import os
@@ -438,14 +439,25 @@ class BackupToggleTest(unittest.TestCase):
     def test_enabled_prunes_to_keep(self):
         settings.set_value("backups_keep", "3")
         settings.set_value("backups_days", "3650")
-        for i in range(6):
-            stamp = f"202612{i + 1:02d}-000000-000000"
-            with open(self.config + ".bak-" + stamp, "w", encoding="utf-8") as f:
-                f.write("{}")
-            utils.backup_config()
+
+        class OldNow:
+            """Настоящее время в имени файла ломало бы порядок сортировки:
+            тест создаёт бэкапы «на 2026 год», а часы у машины другие."""
+
+            @staticmethod
+            def now():
+                return datetime(2020, 1, 1)
+
+        with mock.patch.object(utils, "datetime", OldNow):
+            for i in range(6):
+                stamp = f"202612{i + 1:02d}-000000-000000"
+                with open(self.config + ".bak-" + stamp, "w", encoding="utf-8") as f:
+                    f.write("{}")
+                utils.backup_config()
         survivors = self.backups()
         self.assertEqual(len(survivors), 3)
         # оставляем самые свежие по имени (в нём время), а не древние
+        self.assertIn("opencode.json.bak-20261206-000000-000000", survivors)
         self.assertIn("opencode.json.bak-20261205-000000-000000", survivors)
         self.assertNotIn("opencode.json.bak-20261201-000000-000000", survivors)
 
@@ -555,6 +567,50 @@ class SanitizeTest(unittest.TestCase):
             self.assertNotIn("sk-abc123", crash.diag_block())
         with mock.patch.object(sys, "argv", ["rb-tui", "--base-url", "https://u:p@x"]):
             self.assertNotIn("https://u:p@x", crash.diag_block())
+
+    def test_masked_argv_both_spellings(self):
+        self.assertEqual(
+            crash.masked_argv(["rb-tui", "--key", "sk-1", "--api-key=k2"]),
+            ["rb-tui", "--key", "<скрыто>", "--api-key=<скрыто>"])
+        self.assertEqual(
+            crash.masked_argv(["rb-tui", "stats", "--webhook", "https://h/x"]),
+            ["rb-tui", "stats", "--webhook", "<скрыто>"])
+        # флаг без значения: ничего не выдумываем
+        self.assertEqual(crash.masked_argv(["rb-tui", "--key"]),
+                         ["rb-tui", "--key"])
+        # обычные аргументы не трогаем
+        self.assertEqual(crash.masked_argv(["rb-tui", "probe", "gpt-5"]),
+                         ["rb-tui", "probe", "gpt-5"])
+
+    def test_base_url_keeps_host_but_drops_secret(self):
+        out = crash.masked_argv(
+            ["rb-tui", "--base-url", "https://u:p@gw.example.com:8443/v1?k=s"])
+        self.assertEqual(out, ["rb-tui", "--base-url",
+                              "https://gw.example.com:8443/v1"])
+        self.assertNotIn("u:p", " ".join(out))
+        self.assertNotIn("k=s", " ".join(out))
+
+    def test_safe_url_rejects_junk(self):
+        self.assertEqual(crash.safe_url("не адрес"), "<адрес не разобран>")
+        self.assertEqual(crash.safe_url("https:///nohost"), "<адрес не разобран>")
+        self.assertEqual(crash.safe_url("http://localhost:9090/api"),
+                         "http://localhost:9090/api")
+
+    def test_debug_environment_masks(self):
+        from rb_tui import debug
+
+        with mock.patch.object(sys, "argv",
+                               ["rb-tui", "--key", "TOPSECRET", "--base-url",
+                                "https://u:p@gw.example.com/v1"]):
+            text = debug._environment()
+        self.assertNotIn("TOPSECRET", text)
+        self.assertNotIn("u:p@", text)
+        self.assertIn("gw.example.com", text)
+
+    def test_redact_strips_url_credentials(self):
+        from rb_tui import debug
+
+        self.assertNotIn("u:p@", debug.clean("see https://u:p@gw.example.com/v1"))
 
     def test_replaces_home_directory(self):
         home = os.path.expanduser("~")

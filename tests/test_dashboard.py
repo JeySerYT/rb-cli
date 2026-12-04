@@ -24,6 +24,114 @@ def sample():
     return data
 
 
+class ServeStateTest(unittest.TestCase):
+    """`serve stop` и `serve status` опираются на serve.json в папке кеша."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = os.path.join(self.tmp.name, "serve.json")
+        patcher = mock.patch.object(dashboard, "SERVE_STATE", self.state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def listen(self):
+        """Настоящий сокет на свободном порту: проверка `_port_open`."""
+        # ThreadingHTTPServer: проверочный коннект не должен блокировать цикл.
+        server = dashboard.ThreadingHTTPServer(
+            ("127.0.0.1", 0), dashboard.DashboardHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        # addCleanup исполняется LIFO: сначала shutdown, потом close, потом join.
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server, server.server_address[1]
+
+    def test_status_without_state_is_not_running(self):
+        info = dashboard.serve_status()
+        self.assertFalse(info["running"])
+        self.assertEqual(info["url"], "http://127.0.0.1:9090")
+        self.assertIsNone(info["pid"])
+
+    def test_state_roundtrip(self):
+        _server, port = self.listen()
+        dashboard._state_write("127.0.0.1", port)
+        info = dashboard.serve_status()
+        self.assertTrue(info["running"])
+        self.assertEqual(info["port"], port)
+        self.assertEqual(info["pid"], os.getpid())
+        self.assertGreaterEqual(info["uptime"], 0)
+
+    def test_stop_falls_back_to_the_port_when_pid_is_gone(self):
+        server, port = self.listen()
+        dashboard._state_write("127.0.0.1", port)
+        with open(self.state, encoding="utf-8") as f:
+            payload = json.load(f)
+        payload["pid"] = 99999999
+        with open(self.state, "w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        ok, message = dashboard.stop_serve()
+        self.assertFalse(ok, message)
+        self.assertIn("99999999", message)
+
+    def test_stop_without_state_reports_and_keeps_quiet(self):
+        ok, message = dashboard.stop_serve()
+        self.assertFalse(ok)
+        self.assertIn("не запущен", message)
+
+    def free_port(self):
+        """Порт, который точно никто не слушает (гонка пренебрежимо мала)."""
+        with HTTPServer(("127.0.0.1", 0), dashboard.DashboardHandler) as probe:
+            return probe.server_address[1]
+
+    def test_stale_state_is_dropped(self):
+        _server, port = self.listen()
+        dashboard._state_write("127.0.0.1", self.free_port())
+        ok, message = dashboard.stop_serve()
+        self.assertFalse(ok)
+        self.assertIn("никто не слушает", message)
+        self.assertFalse(os.path.exists(self.state))
+
+    def test_broken_state_file_is_not_fatal(self):
+        with open(self.state, "w", encoding="utf-8") as f:
+            f.write("{ не json")
+        self.assertFalse(dashboard.serve_status()["running"])
+        ok, _message = dashboard.stop_serve()
+        self.assertFalse(ok)
+
+    def test_kill_rejects_junk_pids(self):
+        for pid in (None, "", "abc"):
+            self.assertFalse(dashboard._kill(pid))
+
+    def test_serve_writes_state_then_removes_it(self):
+        seen = {}
+
+        class FakeServer:
+            def __init__(self, addr, handler):
+                self.addr = addr
+
+            def serve_forever(self):
+                # Пока дашборд работает, `serve stop` обязан найти его.
+                with open(self.state_path, encoding="utf-8") as f:
+                    seen.update(json.load(f))
+                seen["exists"] = os.path.exists(self.state_path)
+                raise KeyboardInterrupt
+
+            def server_close(self):
+                pass
+
+        port = self.free_port()
+        FakeServer.state_path = self.state
+        with redirect_stdout(io.StringIO()), \
+                mock.patch.object(dashboard, "ThreadingHTTPServer", FakeServer):
+            dashboard.serve(host="127.0.0.1", port=port)
+        self.assertTrue(seen["exists"])
+        self.assertEqual(seen["port"], port)
+        self.assertEqual(seen["pid"], os.getpid())
+        self.assertFalse(os.path.exists(self.state))
+
+
 class DashboardHttpTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -1,17 +1,21 @@
 import json
+import os
+import signal
+import socket
+import subprocess
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote
 
-from rb_tui import __version__
+from rb_tui import __version__, debug
 from rb_tui.dashboard_view import build_view, build_model_detail
 from rb_tui.metrics import (
     load_metrics, load_history, full_stats, health_score,
 )
 from rb_tui.export import export_csv, export_json
 from rb_tui.sync import load_catalog_owned
-from rb_tui.utils import load_tags, y
+from rb_tui.utils import CACHE, atomic_write, load_tags, y
 
 STARTED_AT = time.time()
 
@@ -758,7 +762,7 @@ HTML = r"""<!DOCTYPE html>
     if (rows.length === 0) {
       emptyEl.hidden = false;
       if (v.models.length === 0) {
-        emptyEl.innerHTML = "<strong>Пока нет данных</strong>Запусти <code>rb-tui --sync</code> или <code>rb-tui --test</code>, чтобы собрать первые метрики.";
+        emptyEl.innerHTML = "<strong>Пока нет данных</strong>Запусти <code>rb-tui sync</code> или <code>rb-tui test</code>, чтобы собрать первые метрики.";
       } else {
         emptyEl.innerHTML = "<strong>Ничего не найдено</strong>Измени поиск или сбрось фильтры.";
       }
@@ -861,27 +865,135 @@ HTML = r"""<!DOCTYPE html>
 """
 
 
-def serve(host="127.0.0.1", port=9090):
-    """Запустить HTTP-дашборд."""
-    if host not in ("127.0.0.1", "localhost", "::1"):
+SERVE_STATE = os.path.join(CACHE, "serve.json")
+DEFAULT_PORT = 9090
+DEFAULT_HOST = "127.0.0.1"
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def _port_open(host, port, timeout=0.4):
+    """Слушает ли кто-то порт: дешевле и честнее, чем гадать по pid."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _state_read():
+    try:
+        with open(SERVE_STATE, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        debug.warn("dashboard", "serve.json не читается", error=str(e))
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _state_write(host, port):
+    atomic_write(SERVE_STATE, json.dumps({
+        "pid": os.getpid(), "host": host, "port": port, "started": time.time(),
+    }))
+
+
+def _state_clear():
+    try:
+        os.remove(SERVE_STATE)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        debug.warn("dashboard", "не удалось убрать serve.json", error=str(e))
+
+
+def _kill(pid):
+    """Снять процесс дашборда: POSIX по сигналу, Windows через taskkill."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if os.name == "nt":
+        try:
+            done = subprocess.run(["taskkill", "/PID", str(pid), "/F"],
+                                  capture_output=True)
+            return done.returncode == 0
+        except OSError as e:
+            debug.warn("dashboard", "taskkill не запустился", error=str(e))
+            return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError as e:
+        debug.warn("dashboard", "SIGTERM не прошёл", error=str(e), pid=pid)
+        return False
+    return True
+
+
+def serve_status(host=None, port=None):
+    """Работает ли дашборд, на каком адресе и сколько живёт."""
+    state = _state_read() or {}
+    host = host or state.get("host") or DEFAULT_HOST
+    port = int(port or state.get("port") or DEFAULT_PORT)
+    running = _port_open(host, port)
+    started = state.get("started")
+    return {
+        "running": running,
+        "host": host,
+        "port": port,
+        "pid": state.get("pid"),
+        "url": f"http://{host}:{port}",
+        "uptime": int(time.time() - started) if running and started else None,
+    }
+
+
+def stop_serve(host=None, port=None):
+    """Остановить дашборд. Возвращает (ok, сообщение)."""
+    state = _state_read()
+    if state is None:
+        return False, "дашборд не запущен: serve.json в папке кеша нет"
+    info = serve_status(host, port)
+    if not info["running"]:
+        _state_clear()
+        return False, f"на {info['url']} никто не слушает, запись кеша убрана"
+    if not _kill(state.get("pid")):
+        return False, f"не удалось снять процесс {state.get('pid')}"
+    for _ in range(10):
+        if not _port_open(info["host"], info["port"], timeout=0.3):
+            break
+        time.sleep(0.2)
+    _state_clear()
+    return True, f"дашборд остановлен: {info['url']} (pid {state.get('pid')})"
+
+
+def serve(host=DEFAULT_HOST, port=DEFAULT_PORT):
+    """Запустить HTTP-дашборд.
+
+    Pid и порт пишутся в serve.json, иначе `rb-tui serve stop` не знает,
+    что убивать.
+    """
+    if host not in LOCAL_HOSTS:
         print(y(f"  ⚠ {host} – дашборд без авторизации будет доступен по сети"))
-        print(y("    для локальной работы оставь --serve-host 127.0.0.1"))
+        print(y("    для локальной работы оставь --host 127.0.0.1"))
     try:
         server = ThreadingHTTPServer((host, port), DashboardHandler)
     except OSError as e:
         print(f"  ❌ не смог занять {host}:{port} – {e}")
-        print("  порт занят? укажи другой: rb-tui --serve --serve-port 9091")
+        print("  порт держит прошлый дашборд? останови: rb-tui serve stop")
+        print("  или возьми другой порт: rb-tui serve --port 9091")
         return
-    if host in ("127.0.0.1", "localhost", "::1"):
-        server.allowed_hosts = {"127.0.0.1", "localhost", "::1"}
+    if host in LOCAL_HOSTS:
+        server.allowed_hosts = set(LOCAL_HOSTS)
+    _state_write(host, port)
     print(f"  🌐 Дашборд: http://{host}:{port}")
     print(f"  📡 API:     http://{host}:{port}/api/view")
     print(f"  ❤️  Health:  http://{host}:{port}/health")
-    print(f"  {dim('Ctrl+C для выхода')}")
+    print(f"  {dim('Ctrl+C или rb-tui serve stop для выхода')}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n  сервер остановлен")
+    finally:
+        _state_clear()
         server.server_close()
 
 

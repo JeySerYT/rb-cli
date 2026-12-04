@@ -214,7 +214,7 @@ def notify_dead_model(model_id):
     """Уведомить, что модель стала dead."""
     desktop_notify(
         f"⚠ ReformBoss: {model_id} недоступна",
-        "Модель перестала отвечать. Проверь статус: rb-tui --info " + model_id,
+        "Модель перестала отвечать. Проверь статус: rb-tui stats info " + model_id,
         urgency="critical",
     )
 

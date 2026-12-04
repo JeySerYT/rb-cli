@@ -110,7 +110,7 @@ def notify_update_available():
         return
     if latest:
         print(y(f"  ↑ доступна новая версия v{latest} (у тебя v{__version__})"))
-        print(dim("    обновить: rb-tui --update"))
+        print(dim("    обновить: rb-tui update"))
 
 
 def cmd_fuzzy(query, metrics):

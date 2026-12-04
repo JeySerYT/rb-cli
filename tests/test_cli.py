@@ -5,6 +5,7 @@ from rb_tui import schedule
 from rb_tui import setup, utils
 from rb_tui import uninstall, utils
 from unittest import mock
+import argparse
 import io
 import json
 import os
@@ -62,14 +63,96 @@ class BaseAndKeyTest(unittest.TestCase):
 
 
 class SubcommandTest(unittest.TestCase):
-    def test_aliases_expand(self):
-        self.assertEqual(cli._expand_subcommands(["sync"]), ["--sync"])
-        self.assertEqual(
-            cli._expand_subcommands(["schedule", "install"]),
-            ["--schedule", "install"])
-        self.assertEqual(
-            cli._expand_subcommands(["daemon", "--every", "60"]),
-            ["--daemon", "--every", "60"])
+    """Команды вместо стены флагов: разбор, алиасы, объём справки."""
+
+    def parse(self, *argv):
+        return cli._build_parser().parse_args(cli._expand_subcommands(list(argv)))
+
+    def test_legacy_verbs_still_work(self):
+        self.assertTrue(self.parse("sync").sync)
+        self.assertTrue(self.parse("report").report)
+        self.assertEqual(self.parse("schedule", "install").schedule, "install")
+        args = self.parse("daemon", "--every", "60")
+        self.assertTrue(args.daemon)
+        self.assertEqual(args.every, 60)
+        self.assertEqual(self.parse("top", "5").top, 5)
+        self.assertTrue(self.parse("config-check").config_check)
+        self.assertTrue(self.parse("watch").watch)
+
+    def test_commands_reach_the_same_attributes(self):
+        self.assertTrue(self.parse("sync").sync)
+        self.assertEqual(self.parse("probe", "gpt-5").probe_model, "gpt-5")
+        args = self.parse("stats", "top", "5", "--sort", "tps")
+        self.assertEqual((args.top, args.sort), (5, "tps"))
+        args = self.parse("agent", "install", "--every", "600")
+        self.assertEqual((args.schedule, args.every), ("install", 600))
+        args = self.parse("config", "settings", "backups_keep=5")
+        self.assertEqual(args.settings, ["backups_keep=5"])
+        args = self.parse("bench", "a", "b")
+        self.assertEqual(args.compare, ["a", "b"])
+        self.assertTrue(self.parse("update", "--check").update_check)
+        self.assertTrue(self.parse("serve", "stop").serve)
+        self.assertEqual(self.parse("serve", "stop").serve_action, "stop")
+        self.assertEqual(self.parse("serve", "status").serve_action, "status")
+        self.assertEqual(self.parse("agent", "log").agent_log, 20)
+        self.assertEqual(self.parse("debug").debug_log, 40)
+        self.assertTrue(self.parse("debug", "--clear").debug_clear)
+        self.assertEqual(self.parse("debug", "10").debug_log, 10)
+        self.assertTrue(self.parse("version").version)
+
+    def test_flags_work_on_both_sides_of_the_command(self):
+        self.assertEqual(self.parse("--base-url", "X", "serve").base_url, "X")
+        self.assertEqual(self.parse("serve", "--base-url", "Y").base_url, "Y")
+        self.assertEqual(self.parse("stats", "--source", "api").source, "api")
+
+    def test_export_alone_is_not_a_summary(self):
+        args = self.parse("stats", "--json", "m.json")
+        self.assertEqual(args.json, "m.json")
+        self.assertFalse(args.stats)
+
+    def test_parser_shape_survives_python_versions(self):
+        """Две ловушки argparse, о которые спотыкался разбор.
+
+        Позиционные аргументы с default=SUPPRESS: до 3.13 «==SUPPRESS==»
+        доезжает до type()/choices, и `rb-tui debug` падает. А usage без
+        явной строки считается по приватному _format_actions_usage, которого
+        в 3.14 уже нет.
+        """
+        stack = [cli._build_parser()]
+        seen = 0
+        while stack:
+            parser = stack.pop()
+            usage = parser.format_usage()
+            for action in parser._actions:
+                if not action.option_strings:
+                    self.assertNotEqual(action.default, argparse.SUPPRESS,
+                                        f"{parser.prog}: позиционный {action.dest}")
+                if isinstance(action, argparse._SubParsersAction):
+                    stack.extend(action.choices.values())
+            if parser.usage is None:
+                self.fail(f"{parser.prog}: usage не задан явно")
+            self.assertNotIn("[", parser.prog, f"prog собран из usage: {usage}")
+            for flag, action in parser._option_string_actions.items():
+                if action.help is argparse.SUPPRESS:
+                    self.assertNotIn(flag, usage, parser.prog)
+                    seen += 1
+        self.assertGreater(seen, 40)
+
+    def test_help_lists_commands_not_flags(self):
+        text = cli._build_parser().format_help()
+        for name in ("sync", "serve", "agent", "config", "stats"):
+            self.assertIn(name, text)
+        # Плоские флаги спрятаны: иначе справка снова на два экрана.
+        # (В эпилоге они названы словами - это подсказка, а не опция.)
+        self.assertNotIn("--probe-model MODEL", text)
+        self.assertNotIn("--serve-port SERVE_PORT", text)
+        self.assertNotIn("[--sync]", text)
+        self.assertLessEqual(len(text.splitlines()), 55)
+
+    def test_unknown_command_fails(self):
+        with self.assertRaises(SystemExit), \
+                mock.patch("sys.stderr", io.StringIO()):
+            cli._build_parser().parse_args(["nope"])
 
     def test_unknown_is_untouched(self):
         self.assertEqual(cli._expand_subcommands(["nope"]), ["nope"])
@@ -106,6 +189,31 @@ class ValidateArgsTest(unittest.TestCase):
         with self.assertRaises(SystemExit), \
                 mock.patch("sys.stderr", io.StringIO()):
             cli._validate_args(cli._build_parser(), args)
+
+    def test_command_scoped_conflicts(self):
+        def check(*argv):
+            args = self.parse(*argv)
+            with self.assertRaises(SystemExit), \
+                    mock.patch("sys.stderr", io.StringIO()):
+                cli._validate_args(cli._build_parser(), args)
+
+        check("stats", "--sort", "tps")
+        check("agent", "--lines", "5")
+        check("agent", "status", "--every", "60")
+        check("config", "--backups", "7")
+        check("config", "tag", "only-model")
+        check("bench", "a", "b", "--speed")
+        check("debug", "10", "--clear")
+
+    def test_prune_both_kinds_is_one_action(self):
+        args = self.parse("config", "prune")
+        self.assertEqual((args.prune_backups, args.prune_metrics), (30, 90))
+        cli._validate_args(cli._build_parser(), args)
+
+    def test_config_prune_split(self):
+        args = self.parse("config", "prune", "--backups", "7")
+        self.assertEqual((args.prune_backups, args.prune_metrics), (7, None))
+        cli._validate_args(cli._build_parser(), args)
 
 
 class OptionalConfigTest(unittest.TestCase):
@@ -628,7 +736,7 @@ class AgentCommandTest(unittest.TestCase):
                 mock.patch.object(schedule.sys, "executable", r"C:\x\rb-tui.exe"):
             cmd = schedule.agent_command(300, 1)
         self.assertEqual(cmd[0], r"C:\x\rb-tui.exe")
-        self.assertEqual(cmd[1:], ["--daemon", "--every", "300",
+        self.assertEqual(cmd[1:], ["agent", "run", "--every", "300",
                                    "--probe-budget", "1"])
 
     def test_python_fallback_runs_module(self):
@@ -636,8 +744,8 @@ class AgentCommandTest(unittest.TestCase):
                 mock.patch.object(schedule.sys, "frozen", False, create=True):
             cmd = schedule.agent_command(600, 2)
         self.assertEqual(cmd[1:3], ["-m", "rb_tui"])
-        self.assertEqual(cmd[-5:], ["--daemon", "--every", "600",
-                                    "--probe-budget", "2"])
+        self.assertEqual(cmd[3:], ["agent", "run", "--every", "600",
+                                   "--probe-budget", "2"])
 
     def test_human_every(self):
         self.assertEqual(schedule.human_every(300), "5 мин")
@@ -648,13 +756,13 @@ class AgentCommandTest(unittest.TestCase):
 class WindowsTaskTest(unittest.TestCase):
     def test_run_value_quotes_paths(self):
         value = schedule.windows_run_value(
-            [r"C:\Program Files\rb-tui.exe", "--daemon"])
+            [r"C:\Program Files\rb-tui.exe", "agent", "run"])
         self.assertIn('"C:\\Program Files\\rb-tui.exe"', value)
-        self.assertIn("--daemon", value)
+        self.assertIn("agent run", value)
 
     def test_launcher_hides_window_and_escapes_quotes(self):
         text = schedule.windows_launcher_text(
-            [r"C:\Program Files\rb-tui.exe", "--daemon"])
+            [r"C:\Program Files\rb-tui.exe", "agent", "run"])
         self.assertIn("sh.Run", text)
         self.assertIn(", 0, False", text)
         self.assertIn('""C:\\Program Files\\rb-tui.exe""', text)
@@ -693,11 +801,11 @@ class WindowsTaskTest(unittest.TestCase):
 
 
 class SystemdTest(unittest.TestCase):
-    def test_service_runs_daemon(self):
+    def test_service_runs_agent(self):
         text = schedule.systemd_service_text(
-            ["/usr/bin/rb-tui", "--daemon", "--every", "300"])
+            ["/usr/bin/rb-tui", "agent", "run", "--every", "300"])
         self.assertIn("Type=simple", text)
-        self.assertIn("ExecStart=/usr/bin/rb-tui --daemon --every 300", text)
+        self.assertIn("ExecStart=/usr/bin/rb-tui agent run --every 300", text)
         self.assertIn("Restart=on-failure", text)
 
     def test_service_quotes_paths_with_spaces(self):
@@ -720,10 +828,10 @@ class SystemdTest(unittest.TestCase):
 class LaunchdTest(unittest.TestCase):
     def test_plist_runs_at_load_and_keeps_alive(self):
         text = schedule.launchd_plist_text(
-            ["/usr/local/bin/rb-tui", "--daemon", "--every", "300"])
+            ["/usr/local/bin/rb-tui", "agent", "run", "--every", "300"])
         self.assertIn("<key>RunAtLoad</key><true/>", text)
         self.assertIn("<key>KeepAlive</key><true/>", text)
-        self.assertIn("<string>--daemon</string>", text)
+        self.assertIn("<string>agent</string>", text)
 
     def test_plist_escapes_arguments(self):
         text = schedule.launchd_plist_text(["/tmp/a&b"])

@@ -29,10 +29,10 @@ def agent_command(every=DEFAULT_EVERY, probe=DEFAULT_PROBE):
     """Команда фонового агента для текущей установки.
 
     В frozen-сборке это сам бинарник. При запуске из исходников - тот же
-    интерпретатор и модуль: установленный `rb-tui` может быть старой версии
-    без `--daemon`, и тогда автозапуск молча ничего не делает.
+    интерпретатор и модуль: установленный `rb-tui` может быть старше команды
+    `agent run`, и тогда автозапуск молча ничего не делает.
     """
-    args = ["--daemon", "--every", str(int(every)),
+    args = ["agent", "run", "--every", str(int(every)),
             "--probe-budget", str(int(probe))]
     if getattr(sys, "frozen", False):
         return [sys.executable, *args]
