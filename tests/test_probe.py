@@ -87,6 +87,9 @@ class ProbeWithMetricsTest(unittest.TestCase):
                               os.path.join(self.tmp.name, "install-id")),
             mock.patch.object(settings, "PATH",
                               os.path.join(self.tmp.name, "settings.json")),
+            # CI выключает телеметрию окружением: тест проверяет сбор, а не CI.
+            mock.patch.dict(os.environ, {"RB_TUI_TELEMETRY": "",
+                                        "RB_TUI_TELEMETRY_SILENT": ""}),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

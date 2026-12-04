@@ -23,7 +23,8 @@ class TelemetryTestBase(unittest.TestCase):
                               os.path.join(self.tmp.name, "notice")),
             mock.patch.object(settings, "PATH",
                               os.path.join(self.tmp.name, "settings.json")),
-            mock.patch.dict(os.environ, {"RB_TUI_TELEMETRY": ""}),
+            mock.patch.dict(os.environ, {"RB_TUI_TELEMETRY": "",
+                                        "RB_TUI_TELEMETRY_SILENT": ""}),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

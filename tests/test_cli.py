@@ -252,6 +252,9 @@ class TelemetryCommandTest(unittest.TestCase):
             mock.patch.object(cli.crash, "install"),
             mock.patch.object(cli.debug, "install"),
             mock.patch.object(cli.commands, "notify_update_available"),
+            # CI глушит телеметрию окружением: команды проверять надо при сборе.
+            mock.patch.dict(os.environ, {"RB_TUI_TELEMETRY": "",
+                                        "RB_TUI_TELEMETRY_SILENT": ""}),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -327,7 +330,9 @@ class ExportCommandTest(unittest.TestCase):
         for patch in self.patches:
             patch.start()
             self.addCleanup(patch.stop)
-        self.env = mock.patch.dict(os.environ, {"RB_TUI_NO_PAUSE": "1"})
+        self.env = mock.patch.dict(os.environ, {
+            "RB_TUI_NO_PAUSE": "1", "RB_TUI_TELEMETRY": "",
+            "RB_TUI_TELEMETRY_SILENT": ""})
         self.env.start()
         self.addCleanup(self.env.stop)
 
