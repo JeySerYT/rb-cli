@@ -9,7 +9,7 @@
 
 Не открывай публичный Issue: он виден всем, включая тех, кто ещё не обновился.
 
-Приватный отчёт: <https://github.com/JeySerYT/rb-tui/security/advisories/new>
+Приватный отчёт: <https://github.com/JeySerYT/rb-cli/security/advisories/new>
 
 В отчёте укажи:
 

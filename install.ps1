@@ -1,9 +1,9 @@
 # Установщик rb-tui для Windows.
 #
-#   irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/JeySerYT/rb-cli/main/install.ps1 | iex
 #
 # Переменные:
-#   RB_TUI_REPO         owner/repo (по умолч. JeySerYT/rb-tui)
+#   RB_TUI_REPO         owner/repo (по умолч. JeySerYT/rb-cli)
 #   RB_TUI_VERSION      версия без v (по умолч. latest)
 #   RB_TUI_INSTALL_DIR  куда ставить rb-tui.exe
 #                       (по умолч. %LOCALAPPDATA%\rb-tui\bin)
@@ -18,7 +18,7 @@
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$repo = if ($env:RB_TUI_REPO) { $env:RB_TUI_REPO } else { "JeySerYT/rb-tui" }
+$repo = if ($env:RB_TUI_REPO) { $env:RB_TUI_REPO } else { "JeySerYT/rb-cli" }
 $version = if ($env:RB_TUI_VERSION) { $env:RB_TUI_VERSION } else { "latest" }
 $installDir = if ($env:RB_TUI_INSTALL_DIR) {
     $env:RB_TUI_INSTALL_DIR

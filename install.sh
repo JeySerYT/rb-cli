@@ -1,16 +1,16 @@
 #!/bin/sh
 # Установщик rb-tui из GitHub Releases.
 #
-#   curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-tui/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-cli/main/install.sh | sh
 #
 # Переменные:
-#   RB_TUI_REPO          owner/repo (по умолч. JeySerYT/rb-tui)
+#   RB_TUI_REPO          owner/repo (по умолч. JeySerYT/rb-cli)
 #   RB_TUI_VERSION       версия без v (по умолч. latest)
 #   RB_TUI_INSTALL_DIR   куда ставить бинарник (по умолч. ~/.local/bin)
 #   RB_TUI_BASE_URL      свой базовый URL вместо GitHub (для тестов)
 set -eu
 
-REPO="${RB_TUI_REPO:-JeySerYT/rb-tui}"
+REPO="${RB_TUI_REPO:-JeySerYT/rb-cli}"
 VERSION="${RB_TUI_VERSION:-latest}"
 INSTALL_DIR="${RB_TUI_INSTALL_DIR:-${PREFIX:-$HOME/.local}/bin}"
 

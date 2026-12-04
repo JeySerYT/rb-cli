@@ -57,7 +57,7 @@
 О домогательстве, оскорбительном или ином неприемлемом поведении можно
 сообщить приватно:
 
-- через [Security Advisory](https://github.com/JeySerYT/rb-tui/security/advisories/new)
+- через [Security Advisory](https://github.com/JeySerYT/rb-cli/security/advisories/new)
   с пометкой `conduct` в заголовке;
 - написав maintainer'у [@JeySerYT](https://github.com/JeySerYT).
 

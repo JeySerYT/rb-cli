@@ -58,7 +58,7 @@ online or offline event.
 Instances of harassment, abusive, or otherwise unacceptable behavior can be
 reported privately:
 
-- via a [Security Advisory](https://github.com/JeySerYT/rb-tui/security/advisories/new)
+- via a [Security Advisory](https://github.com/JeySerYT/rb-cli/security/advisories/new)
   with the `conduct` tag in the title;
 - by writing to the maintainer [@JeySerYT](https://github.com/JeySerYT).
 

@@ -23,7 +23,7 @@
 Нужен Python 3.10+.
 
 ```bash
-git clone https://github.com/JeySerYT/rb-tui
+git clone https://github.com/JeySerYT/rb-cli
 cd rb-tui
 python3 -m venv .venv
 . .venv/bin/activate

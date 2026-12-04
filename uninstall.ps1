@@ -1,6 +1,6 @@
 # Удаление rb-tui на Windows.
 #
-#   irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/uninstall.ps1 | iex
+#   irm https://raw.githubusercontent.com/JeySerYT/rb-cli/main/uninstall.ps1 | iex
 #
 # Переменные:
 #   RB_TUI_INSTALL_DIR     где лежит rb-tui.exe (по умолч. %LOCALAPPDATA%\rb-tui\bin)

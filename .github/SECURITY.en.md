@@ -10,7 +10,7 @@ Fixes are released for the latest release. The version can be checked with
 Do not open a public Issue: it is visible to everyone, including those who have
 not updated yet.
 
-Private report: <https://github.com/JeySerYT/rb-tui/security/advisories/new>
+Private report: <https://github.com/JeySerYT/rb-cli/security/advisories/new>
 
 Include in the report:
 
