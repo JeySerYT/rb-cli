@@ -449,6 +449,14 @@ class SanitizeTest(unittest.TestCase):
         with mock.patch.object(sys, "argv", ["rb-tui", "--webhook=" + url]):
             self.assertNotIn(token, crash.diag_block())
 
+    def test_diag_masks_key_and_base_url(self):
+        with mock.patch.object(sys, "argv", ["rb-tui", "--key", "MY_SECRET_KEY"]):
+            self.assertNotIn("MY_SECRET_KEY", crash.diag_block())
+        with mock.patch.object(sys, "argv", ["rb-tui", "--key=sk-abc123"]):
+            self.assertNotIn("sk-abc123", crash.diag_block())
+        with mock.patch.object(sys, "argv", ["rb-tui", "--base-url", "https://u:p@x"]):
+            self.assertNotIn("https://u:p@x", crash.diag_block())
+
     def test_replaces_home_directory(self):
         home = os.path.expanduser("~")
         if home == "/":

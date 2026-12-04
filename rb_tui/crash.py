@@ -53,19 +53,22 @@ def _short(value, limit=200):
     return sanitize(value)[:limit]
 
 
+_SENSITIVE_FLAGS = ("--webhook", "--key", "--api-key", "--base-url")
+
+
 def _masked_argv(argv):
-    """Не сохранять в отчёте значение --webhook: в нём может быть токен."""
+    """Не сохранять в отчёте значения флагов, где может быть секрет."""
     out = []
     mask_next = False
     for arg in argv:
         if mask_next:
             out.append("<скрыто>")
             mask_next = False
-        elif arg == "--webhook":
+        elif arg in _SENSITIVE_FLAGS:
             out.append(arg)
             mask_next = True
-        elif arg.startswith("--webhook="):
-            out.append("--webhook=<скрыто>")
+        elif arg.split("=", 1)[0] in _SENSITIVE_FLAGS:
+            out.append(arg.split("=", 1)[0] + "=<скрыто>")
         else:
             out.append(arg)
     return out

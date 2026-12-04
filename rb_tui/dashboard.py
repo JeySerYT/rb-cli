@@ -39,6 +39,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         })
 
     def do_GET(self):
+        allowed = getattr(self.server, "allowed_hosts", None)
+        if allowed is not None:
+            raw_host = self.headers.get("Host") or ""
+            host = raw_host.rsplit(":", 1)[0].strip("[]").lower()
+            if host not in allowed:
+                self._send_json({"error": "forbidden host"}, code=400)
+                return
         path = urlparse(self.path).path
 
         if path == "/health":
@@ -865,6 +872,8 @@ def serve(host="127.0.0.1", port=9090):
         print(f"  ❌ не смог занять {host}:{port} – {e}")
         print("  порт занят? укажи другой: rb-tui --serve --serve-port 9091")
         return
+    if host in ("127.0.0.1", "localhost", "::1"):
+        server.allowed_hosts = {"127.0.0.1", "localhost", "::1"}
     print(f"  🌐 Дашборд: http://{host}:{port}")
     print(f"  📡 API:     http://{host}:{port}/api/view")
     print(f"  ❤️  Health:  http://{host}:{port}/health")
