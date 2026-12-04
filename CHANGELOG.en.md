@@ -13,6 +13,13 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ### Added
 
+- `rb-tui config prune-unstable` and menu key `h`: hide dead and unstable models
+  from the config. Lines are commented out in the jsonc with a
+  `// спрятана по замерам с DATE` note, one backup for the whole edit, and an edit
+  that would break JSON is never written. `--dry-run` lists candidates,
+  `--dead-only` keeps unstable ones, `-y` skips the question; without `-y` in a
+  non-interactive session nothing is written and the exit code is 1. Models
+  without measurements and other providers are left alone.
 - Consent-based telemetry: a local queue in `CACHE/telemetry.jsonl` (version,
   OS, command or model name, TTFT/TPS/elapsed/tokens - no keys, URLs or file
   paths). Nothing is sent until `telemetry_endpoint` is set. Four off switches:

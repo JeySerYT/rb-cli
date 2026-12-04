@@ -5,7 +5,7 @@ from datetime import datetime
 from rb_tui import __version__, console, debug, utils
 from rb_tui import update as updater
 from rb_tui.alerts import notify_hint, test_notify
-from rb_tui.commands import run_probe_cycle
+from rb_tui.commands import hide_weak_models, run_probe_cycle
 from rb_tui.config import (
     apply_edits, append_log, config_check, diff_with_last_backup, load_config,
 )
@@ -54,6 +54,7 @@ def _menu_items(new, gone):
         ("Каталог", "o", "обновить каталог"),
         ("Каталог", "3", "проба"),
         ("Каталог", "4", "в лог"),
+        ("Каталог", "h", "спрятать слабые"),
         ("Метрики", "5", "метрики"),
         ("Метрики", "6", "аномалии"),
         ("Метрики", "7", "тренд"),
@@ -199,6 +200,14 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
                 lines.append(f"пропали из каталога: {', '.join(gone)}")
             ok, msg = append_log(lines)
             print(g(f"сводка записана в конфиг, бэкап: {msg}") if ok else r(msg))
+
+        elif choice == "h":
+            ok, hidden = hide_weak_models(cfg_models, metrics=load_metrics(),
+                                          ask=_ask)
+            if ok and hidden:
+                _, _, cfg_models = load_config()
+                new = [m for m in live if m not in cfg_models]
+                gone = [m for m in cfg_models if m not in live]
 
         elif choice == "5":
             metrics = load_metrics()

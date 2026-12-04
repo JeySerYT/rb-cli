@@ -23,6 +23,26 @@ rb-tui config                # is the config healthy?
 rb-tui config settings       # what rb-tui itself has configured
 ```
 
+### Hide weak models
+
+Models that consistently fail (`dead`) or only answer half the time (`unstable`)
+can be taken out of OpenCode's picker without deleting anything: rb-tui comments
+them out in the jsonc and takes a single backup for the whole edit.
+
+```bash
+rb-tui config prune-unstable --dry-run   # list candidates, config untouched
+rb-tui config prune-unstable             # asks for confirmation
+rb-tui config prune-unstable --dead-only # dead only, keep unstable
+rb-tui config prune-unstable -y          # no question (for scripts)
+```
+
+In the interactive menu this is key `h`. Models without measurements (`unknown`)
+and healthy ones (`stable`) are left alone, as are other providers' models. Each
+hidden entry keeps a `// спрятана по замерам с DATE` comment; uncomment the line
+or restore the backup to bring it back. An edit that would break JSON is not
+written at all. Without `--yes` in a non-interactive session the command writes
+nothing and exits with code 1.
+
 ## Probing models
 
 ```bash
