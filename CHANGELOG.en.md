@@ -13,6 +13,18 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ### Added
 
+- Consent-based telemetry: a local queue in `CACHE/telemetry.jsonl` (version,
+  OS, command or model name, TTFT/TPS/elapsed/tokens - no keys, URLs or file
+  paths). Nothing is sent until `telemetry_endpoint` is set. Four off switches:
+  `rb-tui config settings telemetry_enabled=false`, `RB_TUI_TELEMETRY=0`, the
+  `--no-telemetry` flag on any command, and an empty endpoint. Inspect the queue
+  before sending with `rb-tui config telemetry-dump`, send by hand with
+  `rb-tui config telemetry-send`.
+- A receiver for your own repository: `.github/workflows/telemetry.yml` and
+  `tools/telemetry_receiver.py` validate the batch and append it to a Gist with
+  counters per version, OS and model.
+- `rb-tui diag` and crash reports now show the telemetry state (without the
+  receiver URL, which may contain a secret).
 - Commands instead of a wall of flags: `rb-tui sync`, `rb-tui probe gpt-5`,
   `rb-tui stats top 5 --sort tps`, `rb-tui agent install --every 600`,
   `rb-tui config settings backups_keep=10`, `rb-tui serve stop`,

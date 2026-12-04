@@ -11,6 +11,10 @@ permissions:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    env:
+      # Телеметрия в CI не нужна: очередь не пишем и ничего не отправляем.
+      RB_TUI_TELEMETRY: "0"
+      RB_TUI_TELEMETRY_SILENT: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +41,7 @@ jobs:
           python -m rb_tui version
           python -m rb_tui diag
           python -m rb_tui serve status
+          python -m rb_tui config telemetry-dump
           python -m rb_tui --version
 
   test-macos:
@@ -59,6 +64,7 @@ jobs:
           python -m rb_tui version
           python -m rb_tui diag
           python -m rb_tui serve status
+          python -m rb_tui config telemetry-dump
           python -m rb_tui --version
 
   install:

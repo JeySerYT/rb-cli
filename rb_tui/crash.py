@@ -117,6 +117,13 @@ def diag_block(exc_type=None, exc=None, tb=None):
         f"локаль: {locale.getpreferredencoding(False)}",
         f"команда: {' '.join(masked_argv(sys.argv))}",
     ]
+    from rb_tui import telemetry
+
+    # Адрес приёмника может содержать секрет, поэтому в отчёт идут только
+    # состояние и число событий в очереди.
+    lines.append(f"телеметрия: {'включена' if telemetry.enabled() else 'выключена'}, "
+                 f"в очереди {telemetry.pending()}, "
+                 f"отправка {'настроена' if telemetry.endpoint() else 'не настроена'}")
     if exc_type is not None:
         lines.append(f"исключение: {exc_type.__name__}: {exc}")
         formatted = "".join(traceback.format_exception(exc_type, exc, tb))

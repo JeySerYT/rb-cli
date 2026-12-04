@@ -75,6 +75,28 @@ rb-tui config tag deepseek-v4 work          # тег модели для фил�
 rb-tui config agents                        # куда умеем писать конфиги
 ```
 
+## Телеметрия
+
+По умолчанию наружу не уходит ничего: адрес приёмника пуст. Локально копится
+очередь в `CACHE/telemetry.jsonl` – версия, ОС, Python, имя команды или модели
+и числа замеров (TTFT, TPS, время, токены). Ключей, адресов шлюза, путей к
+файлам и текстов запросов в ней нет.
+
+```bash
+rb-tui config telemetry-dump                     # что в очереди и куда уйдёт
+rb-tui config settings telemetry_enabled=false   # выключить совсем
+rb-tui --no-telemetry stats top 5                # выключить на один запуск
+RB_TUI_TELEMETRY=0 rb-tui sync                   # то же через окружение (CI)
+rb-tui config settings telemetry_endpoint=https://ваш-приёмник/v1
+rb-tui config telemetry-send                     # отправить очередь вручную
+```
+
+Отправка фоновая и по желанию: заданный `telemetry_endpoint` принимает POST
+`{"install": "<хеш установки>", "events": [...]}`. Приёмник для своего GitHub
+репозитория лежит в `.github/workflows/telemetry.yml` и
+`tools/telemetry_receiver.py` – он пишет события в Gist. Событие можно
+посмотреть до отправки: `rb-tui config telemetry-dump`.
+
 ## Уведомления
 
 ```bash

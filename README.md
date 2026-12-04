@@ -45,6 +45,22 @@ rb-tui serve stop      # и остановить его без поиска ок
 
 Полный список команд: `rb-tui --help`. Разбор основных сценариев – [docs/guide.md](docs/guide.md).
 
+## Телеметрия
+
+По умолчанию ничего не отправляется: адрес приёмника пуст, а очередь лежит
+локально в `CACHE/telemetry.jsonl`. В ней только версия, ОС, имя команды или
+модели и числа замеров – без ключей, адресов шлюза и путей к файлам.
+
+```bash
+rb-tui config telemetry-dump                     # посмотреть очередь
+rb-tui config settings telemetry_enabled=false   # выключить
+```
+
+Ещё три способа: `RB_TUI_TELEMETRY=0`, флаг `--no-telemetry` у любой команды и
+пустой `telemetry_endpoint`. Отправка включается только когда адрес задан
+вручную; свой приёмник на GitHub Actions + Gist – в
+[docs/guide.md](docs/guide.md#телеметрия).
+
 ## Лицензия
 
 MIT – [LICENSE](LICENSE).

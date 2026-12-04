@@ -13,6 +13,18 @@
 
 ### Добавлено
 
+- Телеметрия по согласию: локальная очередь `CACHE/telemetry.jsonl` (версия,
+  ОС, имя команды или модели, TTFT/TPS/время/токены – без ключей, адресов и
+  путей). Наружу не уходит ничего, пока не задан `telemetry_endpoint`.
+  Выключается четырьмя способами: `rb-tui config settings
+  telemetry_enabled=false`, `RB_TUI_TELEMETRY=0`, флаг `--no-telemetry`
+  у любой команды, пустой адрес. Очередь видно до отправки:
+  `rb-tui config telemetry-dump`, вручную: `rb-tui config telemetry-send`.
+- Приёмник для своего репозитория: `.github/workflows/telemetry.yml` и
+  `tools/telemetry_receiver.py` – проверка пакета и запись в Gist со счётчиками
+  по версиям, ОС и моделям.
+- В `rb-tui diag` и отчёте о падении видно состояние телеметрии (без адреса
+  приёмника: он может содержать секрет).
 - Команды вместо стены флагов: `rb-tui sync`, `rb-tui probe gpt-5`,
   `rb-tui stats top 5 --sort tps`, `rb-tui agent install --every 600`,
   `rb-tui config settings backups_keep=10`, `rb-tui serve stop`,

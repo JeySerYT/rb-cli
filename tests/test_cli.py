@@ -2,6 +2,7 @@ from contextlib import redirect_stdout
 from rb_tui import agent
 from rb_tui import cli, utils
 from rb_tui import schedule
+from rb_tui import settings, telemetry
 from rb_tui import setup, utils
 from rb_tui import uninstall, utils
 from unittest import mock
@@ -149,6 +150,13 @@ class SubcommandTest(unittest.TestCase):
         self.assertNotIn("[--sync]", text)
         self.assertLessEqual(len(text.splitlines()), 55)
 
+    def test_telemetry_commands_and_flag(self):
+        self.assertTrue(self.parse("config", "telemetry-dump").telemetry_dump)
+        self.assertTrue(self.parse("config", "telemetry-send").telemetry_send)
+        self.assertTrue(self.parse("--no-telemetry", "sync").no_telemetry)
+        self.assertTrue(self.parse("sync", "--no-telemetry").no_telemetry)
+        self.assertFalse(self.parse("sync").no_telemetry)
+
     def test_unknown_command_fails(self):
         with self.assertRaises(SystemExit), \
                 mock.patch("sys.stderr", io.StringIO()):
@@ -161,6 +169,15 @@ class SubcommandTest(unittest.TestCase):
 class ValidateArgsTest(unittest.TestCase):
     def parse(self, *argv):
         return cli._build_parser().parse_args(list(argv))
+
+    def test_telemetry_action_rejects_other_options(self):
+        for argv in (("config", "telemetry-dump", "--backups", "3"),
+                     ("config", "telemetry-send", "лишнее"),
+                     ("config", "telemetry-dump", "--model", "gpt-5")):
+            args = self.parse(*argv)
+            with self.assertRaises(SystemExit), \
+                    mock.patch("sys.stderr", io.StringIO()):
+                cli._validate_args(cli._build_parser(), args)
 
     def test_two_actions_conflict(self):
         args = self.parse("--sync", "--report")
@@ -216,6 +233,66 @@ class ValidateArgsTest(unittest.TestCase):
         cli._validate_args(cli._build_parser(), args)
 
 
+class TelemetryCommandTest(unittest.TestCase):
+    """config telemetry-dump/send: очередь видна и отправляется по адресу."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for patcher in (
+            mock.patch.object(telemetry, "PATH",
+                              os.path.join(self.tmp.name, "telemetry.jsonl")),
+            mock.patch.object(telemetry, "ID_PATH",
+                              os.path.join(self.tmp.name, "install-id")),
+            mock.patch.object(telemetry, "NOTICE_PATH",
+                              os.path.join(self.tmp.name, "notice")),
+            mock.patch.object(settings, "PATH",
+                              os.path.join(self.tmp.name, "settings.json")),
+            mock.patch.object(cli.utils, "ensure_setup"),
+            mock.patch.object(cli.crash, "install"),
+            mock.patch.object(cli.debug, "install"),
+            mock.patch.object(cli.commands, "notify_update_available"),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_cli(self, *argv):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["rb-tui", *argv]), \
+                redirect_stdout(out):
+            cli.main()
+        return out.getvalue()
+
+    def test_dump_shows_queue_and_off_switch(self):
+        telemetry.record("cli", command="sync")
+        text = self.run_cli("config", "telemetry-dump")
+        # сам запуск dump тоже событие: их два, а не одно
+        self.assertIn("событий в очереди: 2", text)
+        self.assertIn("command=sync", text)
+        self.assertIn("telemetry_enabled=false", text)
+        self.assertIn("адрес отправки: не задан", text)
+
+    def test_send_without_endpoint_is_not_an_error(self):
+        telemetry.record("cli", command="sync")
+        text = self.run_cli("config", "telemetry-send")
+        self.assertIn("адрес отправки не задан", text)
+        self.assertEqual(telemetry.pending(), 2)
+
+    def test_settings_switch_stops_collection(self):
+        self.run_cli("config", "settings", "telemetry_enabled=false")
+        self.assertFalse(telemetry.enabled())
+        before = telemetry.pending()
+        self.run_cli("version")
+        self.assertEqual(telemetry.pending(), before)
+
+    def test_no_telemetry_flag_skips_this_run(self):
+        before = telemetry.pending()
+        self.run_cli("--no-telemetry", "version")
+        self.assertEqual(telemetry.pending(), before)
+        self.run_cli("version")
+        self.assertEqual(telemetry.pending(), before + 1)
+
+
 class OptionalConfigTest(unittest.TestCase):
     def test_missing_config_is_empty(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -238,6 +315,14 @@ class ExportCommandTest(unittest.TestCase):
             mock.patch.object(cli.utils, "ensure_setup"),
             mock.patch.object(cli.crash, "install"),
             mock.patch.object(cli.commands, "notify_update_available"),
+            mock.patch.object(telemetry, "PATH",
+                              os.path.join(self.tmp.name, "telemetry.jsonl")),
+            mock.patch.object(telemetry, "ID_PATH",
+                              os.path.join(self.tmp.name, "install-id")),
+            mock.patch.object(telemetry, "NOTICE_PATH",
+                              os.path.join(self.tmp.name, "notice")),
+            mock.patch.object(settings, "PATH",
+                              os.path.join(self.tmp.name, "settings.json")),
         ]
         for patch in self.patches:
             patch.start()

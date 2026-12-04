@@ -45,6 +45,22 @@ rb-tui serve stop      # and stop it without hunting for the window
 
 Full command list: `rb-tui --help`. Common scenarios: [docs/guide.en.md](docs/guide.en.md).
 
+## Telemetry
+
+Nothing is sent by default: the receiver URL is empty and the queue stays local
+in `CACHE/telemetry.jsonl`. It holds the version, OS, command or model name and
+measured numbers - no keys, no gateway URLs, no file paths.
+
+```bash
+rb-tui config telemetry-dump                     # inspect the queue
+rb-tui config settings telemetry_enabled=false   # turn it off
+```
+
+Three more switches: `RB_TUI_TELEMETRY=0`, the `--no-telemetry` flag on any
+command, and an empty `telemetry_endpoint`. Sending only happens once you set
+the URL yourself; a GitHub Actions + Gist receiver is described in
+[docs/guide.en.md](docs/guide.en.md#telemetry).
+
 ## License
 
 MIT – [LICENSE](LICENSE).

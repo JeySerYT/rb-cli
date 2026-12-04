@@ -144,7 +144,8 @@ _DEFAULTS = {
     "yes": False, "diag": False, "report_bug": None, "model": None,
     "other": None, "action": None, "view": None, "value": None,
     "args": None, "count": None, "speed_only": False, "check_only": False,
-    "agent_log": None,
+    "agent_log": None, "no_telemetry": False, "telemetry_dump": False,
+    "telemetry_send": False,
 }
 
 # Опции, общие у всех команд, - где они реально нужны.
@@ -273,6 +274,8 @@ def _build_parser():
                         help="версия rb-tui")
     parser.add_argument("-y", "--yes", action="store_true", default=_S,
                         help="не спрашивать подтверждение")
+    parser.add_argument("--no-telemetry", action="store_true", default=_S,
+                        help="не собирать телеметрию в этом запуске")
     _conn(parser, "--config", "--key", "--base-url", "--source", "--ide-cache")
     # prog задаём явно: без него argparse строит префикс подкоманд из usage,
     # и до 3.13 «rb-tui [-h] ... КОМАНДА» попадал в каждую справку команды.
@@ -280,9 +283,15 @@ def _build_parser():
                                 prog=parser.prog)
 
     def cmd(name, help_text, aliases=()):
-        return sub.add_parser(name, aliases=list(aliases), help=help_text,
-                              description=help_text,
-                              usage=f"%(prog)s {_USAGE.get(name, '')}".rstrip())
+        sub_parser = sub.add_parser(
+            name, aliases=list(aliases), help=help_text, description=help_text,
+            usage=f"%(prog)s {_USAGE.get(name, '')}".rstrip())
+        # Выключатель телеметрии должен работать и после команды: argparse
+        # не возвращает неразобранные опции родителю.
+        sub_parser.add_argument("--no-telemetry", action="store_true",
+                                default=_S,
+                                help="не собирать телеметрию в этом запуске")
+        return sub_parser
 
     # --- каталог и конфиг -------------------------------------------------
     sp = cmd("sync", "синхронизировать каталог ReformBoss с конфигом OpenCode")
@@ -296,11 +305,12 @@ def _build_parser():
                     help="diff конфига с последним бэкапом")
     _legacy(sp)
 
-    sp = cmd("config", "конфиг и настройки rb-tui", )
+    sp = cmd("config", "конфиг и настройки rb-tui")
     sp.add_argument("action", metavar="ACTION", nargs="?",
                     choices=("check", "settings", "prune", "tag", "agents",
-                             "export"),
-                    help="check (default) | settings | prune | tag | agents | export")
+                             "export", "telemetry-dump", "telemetry-send"),
+                    help="check (default) | settings | prune | tag | agents | "
+                         "export | telemetry-dump | telemetry-send")
     sp.add_argument("args", metavar="ARG", nargs="*",
                     help="KEY=VALUE для settings, MODEL TAG для tag, "
                          "TARGET для export")
@@ -532,6 +542,10 @@ def _normalize(args):
             args.tag = list(args.args)
         elif action == "agents":
             args.list_agents = True
+        elif action == "telemetry-dump":
+            args.telemetry_dump = True
+        elif action == "telemetry-send":
+            args.telemetry_send = True
         elif action == "export":
             args.export_agent = args.args[0] if args.args else "all"
 
@@ -653,7 +667,8 @@ def _validate_command(parser, args, cmd):
         if action == "tag":
             if len(args.args or ()) != 2:
                 parser.error("нужны MODEL и TAG: rb-tui config tag gpt-5 work")
-        elif args.args and action in ("check", "prune", "agents"):
+        elif args.args and action in ("check", "prune", "agents",
+                                      "telemetry-dump", "telemetry-send"):
             parser.error(f"лишние аргументы для `rb-tui config {action}`")
 
     if cmd == "bench" and args.speed_only and args.other:
@@ -803,6 +818,22 @@ def main(argv=None):
     debug.install()
     crash.install()
 
+    # Телеметрия по согласию: событие о запуске и фоновая отправка очереди.
+    # Ни ключа, ни адреса шлюза, ни путей к файлам здесь нет.
+    from rb_tui import telemetry
+
+    telemetry.record("cli", command=args.command or ("interactive" if not argv
+                                                     else "legacy"),
+                     no_telemetry=args.no_telemetry)
+    telemetry.flush_async(no_telemetry=args.no_telemetry)
+    if telemetry.notice_once():
+        try:
+            tty = sys.stderr.isatty()
+        except (AttributeError, ValueError):
+            tty = False
+        if tty:
+            print(dim("  " + telemetry.notice_text()), file=sys.stderr)
+
     if args.config:
         paths.set_config_path(args.config)
 
@@ -891,6 +922,17 @@ def main(argv=None):
                 return
         print(bold("  НАСТРОЙКИ rb-tui"))
         print("\n".join(settings.summary_lines()))
+        return
+
+    if args.telemetry_dump:
+        print(telemetry.dump_text())
+        return
+
+    if args.telemetry_send:
+        sent, msg = telemetry.flush(timeout=10)
+        print(g(f"  {msg}") if sent else dim(f"  {msg}"))
+        if not sent and telemetry.endpoint():
+            sys.exit(1)
         return
 
     if args.daemon:
