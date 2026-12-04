@@ -53,24 +53,46 @@ def _short(value, limit=200):
     return sanitize(value)[:limit]
 
 
-_SENSITIVE_FLAGS = ("--webhook", "--key", "--api-key", "--base-url")
+_SENSITIVE_FLAGS = ("--webhook", "--key", "--api-key", "--token",
+                    "--telemetry-url")
+# Из адреса шлюза убираем учётные данные и query: хост для диагностики полезен.
+_URL_FLAGS = ("--base-url",)
 
 
-def _masked_argv(argv):
+def safe_url(raw):
+    """Схема + хост + путь, без логина, пароля и query."""
+    try:
+        parts = urllib.parse.urlsplit(raw if "//" in raw else "//" + raw)
+        host = parts.hostname or ""
+    except ValueError:
+        return "<адрес не разобран>"
+    if not host or " " in host:
+        return "<адрес не разобран>"
+    netloc = f"{host}:{parts.port}" if parts.port else host
+    path = (parts.path or "").rstrip("/")
+    return f"{parts.scheme or 'https'}://{netloc}{path}"
+
+
+def masked_argv(argv):
     """Не сохранять в отчёте значения флагов, где может быть секрет."""
     out = []
-    mask_next = False
-    for arg in argv:
-        if mask_next:
-            out.append("<скрыто>")
-            mask_next = False
-        elif arg in _SENSITIVE_FLAGS:
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        name, sep, value = arg.partition("=")
+        if name not in _SENSITIVE_FLAGS and name not in _URL_FLAGS:
             out.append(arg)
-            mask_next = True
-        elif arg.split("=", 1)[0] in _SENSITIVE_FLAGS:
-            out.append(arg.split("=", 1)[0] + "=<скрыто>")
+            index += 1
+            continue
+        render = (lambda _: "<скрыто>") if name in _SENSITIVE_FLAGS else safe_url
+        if sep:
+            out.append(f"{name}={render(value)}")
         else:
-            out.append(arg)
+            out.append(name)
+            if index + 1 < len(argv):
+                index += 1
+                out.append(render(argv[index]))
+        index += 1
     return out
 
 
@@ -93,7 +115,7 @@ def diag_block(exc_type=None, exc=None, tb=None):
         f"кеш: {utils.CACHE}",
         f"stdout: {stdout}, tty={tty}",
         f"локаль: {locale.getpreferredencoding(False)}",
-        f"команда: {' '.join(_masked_argv(sys.argv))}",
+        f"команда: {' '.join(masked_argv(sys.argv))}",
     ]
     if exc_type is not None:
         lines.append(f"исключение: {exc_type.__name__}: {exc}")

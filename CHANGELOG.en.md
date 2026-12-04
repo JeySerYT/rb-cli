@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Command parsing now works on Python 3.10–3.14: Python 3.10 passed positional
+  `default=SUPPRESS` values into `type()`, while Python 3.14 removed the private
+  `HelpFormatter._format_actions_usage` method.
+
 ### Added
 
 - Commands instead of a wall of flags: `rb-tui sync`, `rb-tui probe gpt-5`,

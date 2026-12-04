@@ -26,6 +26,8 @@ _SECRETS = (
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"), "sk-<скрыто>"),
     (re.compile(r"(?i)https?://[^\s\"'<>]*(?:token|secret|webhook|hooks\.slack\.com|api\.telegram\.org/bot)[^\s\"'<>]*"),
      "<ссылка с секретом скрыта>"),
+    # Логин и пароль в URL (https://user:pass@gateway) - тоже секрет.
+    (re.compile(r"(?i)(https?://)[^\s/@\"'<>]+:[^\s/@\"'<>]+@"), r"\1***:***@"),
 )
 
 _lock = threading.Lock()
@@ -185,19 +187,9 @@ def _prune_traces(keep=MAX_TRACES):
 
 
 def _environment():
-    argv = []
-    mask = False
-    for arg in sys.argv:
-        if mask:
-            argv.append("<скрыто>")
-            mask = False
-        elif arg in ("--key", "--api-key", "--webhook"):
-            argv.append(arg)
-            mask = True
-        elif arg.startswith(("--key=", "--api-key=", "--webhook=")):
-            argv.append(arg.split("=", 1)[0] + "=<скрыто>")
-        else:
-            argv.append(arg)
+    from rb_tui import crash  # те же списки чувствительных флагов, что в отчёте
+
+    argv = crash.masked_argv(sys.argv)
     lines = [
         f"время: {datetime.now().isoformat(timespec='seconds')}",
         f"версия: {_version()}",
@@ -212,8 +204,8 @@ def _environment():
 
         lines.append(f"конфиг: {utils.get_config()}")
         lines.append(f"кеш: {utils.CACHE}")
-    except Exception:
-        pass
+    except Exception as e:  # пути могут быть недоступны - это не повод молчать
+        lines.append(f"конфиг: не определён ({type(e).__name__})")
     return _redact("\n".join(lines)) + "\n"
 
 
