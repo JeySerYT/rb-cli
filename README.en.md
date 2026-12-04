@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="assets/logo.svg" width="64" alt="rb-tui">
+  <img src="assets/banner.svg" alt="rb-tui" width="100%">
 </p>
-
-# rb-tui
 
 [![tests](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml/badge.svg)](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml)
 [![release](https://img.shields.io/github/v/release/JeySerYT/rb-tui?include_prereleases&label=release)](https://github.com/JeySerYT/rb-tui/releases)
