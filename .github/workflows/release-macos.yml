@@ -60,8 +60,9 @@ jobs:
       - name: smoke
         shell: bash
         run: |
-          ./dist/rb-tui --version
-          ./dist/rb-tui --diag > /dev/null
+          ./dist/rb-tui version
+          ./dist/rb-tui diag > /dev/null
+          ./dist/rb-tui serve status
 
       - name: package
         shell: bash

@@ -34,8 +34,10 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: cli smoke
         run: |
+          python -m rb_tui version
+          python -m rb_tui diag
+          python -m rb_tui serve status
           python -m rb_tui --version
-          python -m rb_tui --diag
 
   test-macos:
     # Hosted-раннеры macOS периодически не выделяются, и джоба отменяется
@@ -54,8 +56,10 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: cli smoke
         run: |
+          python -m rb_tui version
+          python -m rb_tui diag
+          python -m rb_tui serve status
           python -m rb_tui --version
-          python -m rb_tui --diag
 
   install:
     runs-on: ubuntu-latest
@@ -68,8 +72,11 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install -e .
       - name: smoke
         run: |
+          rb-tui version
           rb-tui --version
           rb-tui --help > /dev/null
+          rb-tui serve --help > /dev/null
+          rb-tui agent --help > /dev/null
 
   rust:
     # Крейт не входит в релизную сборку, но лежит в репозитории: без проверки

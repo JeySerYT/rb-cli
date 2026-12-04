@@ -676,7 +676,7 @@ def run(key=None, base_url=None, agents=None, dry_run=False,
             say("       " + note)
     say()
 
-    say(dim("  проверка после настройки: rb-tui --doctor"))
+    say(dim("  проверка после настройки: rb-tui doctor"))
     if not dry_run:
         say(dim("  вернуть бэкапы: удалить файлы рядом с конфигом с суффиксом .bak-*"))
     return lines, 0
@@ -700,7 +700,7 @@ def doctor(settings=None, env=None, home=None, out=None):
     if resolved:
         say(f"  {g('OK')}  ключ: {source}")
     else:
-        say(f"  {r('!!')}  ключ не найден (rb-tui --setup)")
+        say(f"  {r('!!')}  ключ не найден (rb-tui setup)")
         problems += 1
 
     base = resolve_base(None, settings, env)
@@ -724,7 +724,7 @@ def doctor(settings=None, env=None, home=None, out=None):
     config_path = paths.discover_config(None, env, home)
     say(bold("  OPENCODE"))
     if not os.path.isfile(config_path):
-        say(f"  {y('!!')}  {config_path} нет: rb-tui --setup создаст его")
+        say(f"  {y('!!')}  {config_path} нет: rb-tui setup создаст его")
     else:
         try:
             raw = _read_text(config_path)
@@ -780,12 +780,12 @@ def doctor(settings=None, env=None, home=None, out=None):
             say(f"  {g('OK')}  {target:<9} фрагмент: {snippet}")
         elif target in detected:
             say(f"  {y('..')}  {target:<9} найден, но не настроен "
-                f"(rb-tui --setup --agent {target})")
+                f"(rb-tui setup --agent {target})")
         else:
             say(f"  {dim('--')}  {target:<9} не найден")
     say()
     if problems:
-        say(r(f"  проблем: {problems}. Исправление: rb-tui --setup"))
+        say(r(f"  проблем: {problems}. Исправление: rb-tui setup"))
     else:
         say(g("  всё настроено"))
     return 1 if problems else 0

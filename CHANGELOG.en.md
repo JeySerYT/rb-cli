@@ -3,6 +3,33 @@
 All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [Unreleased]
+
+### Added
+
+- Commands instead of a wall of flags: `rb-tui sync`, `rb-tui probe gpt-5`,
+  `rb-tui stats top 5 --sort tps`, `rb-tui agent install --every 600`,
+  `rb-tui config settings backups_keep=10`, `rb-tui serve stop`,
+  `rb-tui debug 50`, `rb-tui version`. Every command has its own help.
+- `serve status` and `serve stop`: the dashboard writes `serve.json` into the
+  cache folder, so it can be stopped from another terminal instead of hunting
+  for the window with Ctrl+C.
+- `agent log [N]` – the tail of `agent.log` straight from the console.
+- rb-tui settings in `CACHE/settings.json` (`rb-tui config settings`):
+  `backups_enabled`, `backups_keep`, `backups_days`, plus backup auto-cleanup
+  in the background agent. On a clean system without a config folder the
+  cleanup no longer crashes.
+- Menu item `s` in the interactive screen for the same settings.
+
+### Changed
+
+- `rb-tui --help` fits one screen: 16 commands instead of 66 flat flags. Old
+  flags (`--sync`, `--top 5`, `--probe-model`, `--serve-port`) and old verbs
+  (`daemon`, `watch`, `schedule`, `config-check`) keep working, they are just
+  hidden from the help.
+- TPS is now recorded for single-chunk answers too: previously the metric only
+  appeared once a second chunk arrived, so half of the live models had no TPS.
+
 ## [0.7.0-beta.3] - 2026-12-04
 
 ### Added

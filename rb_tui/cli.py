@@ -13,7 +13,8 @@ from rb_tui.alerts import (
 )
 from rb_tui.api import base_and_key
 from rb_tui.config import config_check, diff_with_last_backup, load_config
-from rb_tui.dashboard import serve
+from rb_tui.dashboard import (DEFAULT_HOST, DEFAULT_PORT, serve, serve_status,
+                              stop_serve)
 from rb_tui.export import export_csv, export_html, export_json
 from rb_tui.metrics import (
     load_metrics, prune_history, record_metric, save_metrics,
@@ -39,168 +40,493 @@ def fail(message, code=1):
     sys.exit(code)
 
 
-def _build_parser():
-    parser = argparse.ArgumentParser(
-        prog="rb-tui",
-        description="ReformBoss model catalog manager – sync, test, benchmark, dashboard",
-    )
-    parser.add_argument("--version", action="store_true", help="Показать версию")
-    parser.add_argument("--sync", action="store_true",
-                        help="Автосинхронизация каталога + проверка порции моделей")
-    parser.add_argument("--report", action="store_true", help="Показать отчёт о каталоге")
-    parser.add_argument("--test", action="store_true",
-                        help="Проверить порцию моделей (бюджет + ротация)")
-    parser.add_argument("--probe-model", type=str, default=None, metavar="MODEL",
-                        help="Проверить одну модель (с учётом cooldown)")
-    parser.add_argument("--probe-budget", nargs="?", const=guard.DEFAULT_BUDGET,
-                        type=int, default=None, metavar="N",
-                        help=f"Сколько моделей проверять за прогон (по умолч. {guard.DEFAULT_BUDGET})")
-    parser.add_argument("--probe-reset", action="store_true",
-                        help="Снять паузу проб (cooldown)")
+_S = argparse.SUPPRESS
 
-    parser.add_argument("--top", nargs="?", const=10, type=int, default=None,
-                        help="Топ N моделей (по умолч. 10)")
-    parser.add_argument("--sort", choices=["ttft", "tps", "rate", "combined"],
-                        default=None,
-                        help="Сортировка для --top: ttft, tps, rate, combined")
-    parser.add_argument("--trend", type=str, default=None, metavar="MODEL",
-                        help="Тренд TTFT/TTS/TPS по полной истории")
-    parser.add_argument("--stats", action="store_true", help="Общая статистика")
-    parser.add_argument("--json", nargs="?", const="", type=str, default=None,
-                        help="Экспорт метрик в JSON (без пути – в stdout)")
-    parser.add_argument("--export-html", nargs="?", const="", type=str, default=None,
-                        help="Экспорт HTML-отчёта (без пути – в stdout)")
-    parser.add_argument("--export-csv", nargs="?", const="", type=str, default=None,
-                        help="Экспорт CSV (без пути – в stdout)")
-    parser.add_argument("--history", type=str, default=None, metavar="MODEL",
-                        help="История TTFT модели (ASCII-график)")
-    parser.add_argument("--diff", action="store_true", help="Diff с последним бэкапом")
-    parser.add_argument("--bench", type=str, default=None, metavar="MODEL",
-                        help="Бенчмарк модели на задачах")
-    parser.add_argument("--compare", nargs=2, type=str, default=None, metavar=("A", "B"),
-                        help="A/B сравнение двух моделей")
-    parser.add_argument("--speed", type=str, default=None, metavar="MODEL",
-                        help="Тест скорости генерации (tokens/s)")
-    parser.add_argument("--serve", action="store_true", help="Запустить HTTP-дашборд")
-    parser.add_argument("--serve-host", type=str, default=None,
-                        help="Хост дашборда (по умолч. 127.0.0.1)")
-    parser.add_argument("--serve-port", type=int, default=None,
-                        help="Порт дашборда (по умолч. 9090)")
-    parser.add_argument("--config-check", action="store_true", help="Проверить конфиг")
-    parser.add_argument("--prune-backups", nargs="?", const=30, type=int, default=None,
-                        help="Удалить бэкапы старше N дней (по умолч. 30)")
-    parser.add_argument("--settings", nargs="*", default=None, metavar="KEY=VALUE",
-                        help="Показать или изменить настройки rb-tui "
-                             "(backups_enabled, backups_keep, telemetry_endpoint …)")
-    parser.add_argument("--prune-metrics", nargs="?", const=90, type=int, default=None,
-                        help="Удалить историю метрик старше N дней (по умолч. 90)")
-    parser.add_argument("--test-notify", action="store_true",
-                        help="Проверить desktop-уведомления")
-    parser.add_argument("--debug-log", nargs="?", const=40, type=int, default=None,
-                        metavar="N",
-                        help="Показать папку отладки и последние N записей")
-    parser.add_argument("--debug-clear", action="store_true",
-                        help="Очистить журналы отладки")
-    parser.add_argument("--schedule", choices=("install", "status", "remove"),
-                        default=None, metavar="ACTION",
-                        help="Автозапуск агента: install, status, remove")
-    parser.add_argument("--fuzzy", type=str, default=None, metavar="QUERY",
-                        help="Поиск/рекомендация модели")
-    parser.add_argument("--filter", type=str, default=None, metavar="TAG",
-                        help="Фильтр по тегу")
-    parser.add_argument("--info", type=str, default=None, metavar="MODEL",
-                        help="Информация о модели")
-    parser.add_argument("--lifetime", action="store_true", help="Время жизни моделей")
-    parser.add_argument("--tag", nargs=2, type=str, default=None, metavar=("MODEL", "TAG"),
-                        help="Установить тег модели")
-    parser.add_argument("--watch", action="store_true", help="Режим наблюдения (каждые N сек)")
-    parser.add_argument("--watch-interval", type=int, default=None, metavar="SEC",
-                        help="Интервал --watch в секундах (по умолч. 300)")
-    parser.add_argument("--watch-runs", type=int, default=None, metavar="N",
-                        help="Сколько циклов --watch выполнить (0 - бесконечно)")
-    parser.add_argument("--daemon", action="store_true",
-                        help="Фоновый агент: сверять каталог и проверять модели по расписанию")
-    parser.add_argument("--every", type=int, default=None, metavar="SEC",
-                        help="С --daemon/--schedule: интервал в секундах (по умолч. 300)")
-    parser.add_argument("--once", action="store_true",
-                        help="С --daemon: один цикл и выход (для проверки)")
-    parser.add_argument("--anomalies", action="store_true", help="Найти аномалии")
-    parser.add_argument("--group-by-owner", action="store_true", help="Группировка по провайдеру")
-    parser.add_argument("--webhook", type=str, default=None, metavar="URL",
-                        help="URL вебхука для отправки сводки")
-    parser.add_argument("--update", action="store_true",
-                        help="Обновить standalone-бинарник до последнего релиза")
-    parser.add_argument("--update-check", action="store_true",
-                        help="Проверить, есть ли новая версия")
-    parser.add_argument("--config", type=str, default=None, metavar="PATH",
-                        help="Путь к opencode.json/jsonc (иначе ищется по ОС)")
-    parser.add_argument("--source", choices=("auto", "api", "ide"), default="auto",
-                        help="Откуда брать каталог: auto (IDE-кеш, иначе API), "
-                             "ide (только локальный кеш ИИШКО IDE), api")
-    parser.add_argument("--ide-cache", type=str, default=None, metavar="PATH",
-                        help="Путь к models-cache.json ИИШКО IDE или к JSON-выгрузке API")
-    parser.add_argument("--catalog-json", nargs="?", const="", type=str, default=None,
-                        metavar="PATH",
-                        help="Выгрузить каталог с метаданными в JSON (без пути - в stdout)")
-    parser.add_argument("--list-agents", action="store_true",
-                        help="Показать агентов, для которых есть экспорт конфига")
-    parser.add_argument("--export-agent", type=str, default=None, metavar="TARGET",
-                        choices=tuple(agents.targets()) + ("all",),
-                        help="Собрать фрагмент конфига для агента (all - для всех)")
-    parser.add_argument("--export-path", type=str, default=None, metavar="PATH",
-                        help="Куда записать фрагмент (без пути - в stdout)")
-    parser.add_argument("--export-model", type=str, default=None, metavar="MODEL",
-                        help="Основная модель для экспорта (по умолч. первая в каталоге)")
-    parser.add_argument("--api-key", type=str, default=None, metavar="KEY",
-                        help="Ключ для фрагмента конфига (по умолч. плейсхолдер)")
-    parser.add_argument("--setup", action="store_true",
-                        help="Настроить за один шаг: ключ + конфиги агентов")
-    parser.add_argument("--key", type=str, default=None, metavar="KEY",
-                        help="API-ключ для любой команды (перекрывает конфиг)")
-    parser.add_argument("--base-url", type=str, default=None, metavar="URL",
-                        help="Base URL шлюза для любой команды "
-                             "(по умолч. https://api.reformboss.com/v1)")
-    parser.add_argument("--agent", action="append", default=None, metavar="TARGET",
-                        dest="agents",
-                        choices=tuple(agents.targets()) + ("all",),
-                        help="Для --setup: настроить только эти агенты (можно несколько)")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="Для --setup: показать план без записи в файлы")
-    parser.add_argument("--doctor", action="store_true",
-                        help="Проверить ключ, каталог и конфиги агентов")
-    parser.add_argument("--uninstall", action="store_true",
-                        help="Удалить rb-tui: кеш, ключ и (если можно) бинарник")
-    parser.add_argument("--restore-config", action="store_true",
-                        help="С --uninstall: вернуть конфиг OpenCode из бэкапа")
-    parser.add_argument("--keep-cache", action="store_true",
-                        help="С --uninstall: не трогать метрики и ключ")
-    parser.add_argument("-y", "--yes", action="store_true",
-                        help="С --uninstall: не спрашивать подтверждение")
-    parser.add_argument("--diag", action="store_true",
-                        help="Показать диагностику для отчёта об ошибке")
-    parser.add_argument("--report-bug", nargs="?", const="", type=str, default=None,
-                        metavar="FILE",
-                        help="Открыть Issue с сохранённым отчётом о падении")
+# Плоские флаги времён «одного большого argparse». Они по-прежнему
+# распознаются (README, скрипты, привычка), но спрятаны в --help: вместо
+# них команды с собственными опциями, как в opencode.
+_LEGACY_FLAGS = (
+    (("--version",), {"action": "store_true"}),
+    (("--sync",), {"action": "store_true"}),
+    (("--report",), {"action": "store_true"}),
+    (("--test",), {"action": "store_true"}),
+    (("--probe-model",), {"type": str, "metavar": "MODEL"}),
+    (("--probe-budget",), {"nargs": "?", "const": guard.DEFAULT_BUDGET,
+                           "type": int, "metavar": "N"}),
+    (("--probe-reset",), {"action": "store_true"}),
+    (("--top",), {"nargs": "?", "const": 10, "type": int, "metavar": "N"}),
+    (("--sort",), {"choices": ["ttft", "tps", "rate", "combined"]}),
+    (("--trend",), {"type": str, "metavar": "MODEL"}),
+    (("--stats",), {"action": "store_true"}),
+    (("--json",), {"nargs": "?", "const": "", "type": str, "metavar": "PATH"}),
+    (("--export-html",), {"nargs": "?", "const": "", "type": str, "metavar": "PATH"}),
+    (("--export-csv",), {"nargs": "?", "const": "", "type": str, "metavar": "PATH"}),
+    (("--history",), {"type": str, "metavar": "MODEL"}),
+    (("--diff",), {"action": "store_true"}),
+    (("--bench",), {"type": str, "metavar": "MODEL"}),
+    (("--compare",), {"nargs": 2, "type": str, "metavar": ("A", "B")}),
+    (("--speed",), {"type": str, "metavar": "MODEL"}),
+    (("--serve",), {"action": "store_true"}),
+    (("--serve-host",), {"type": str, "metavar": "HOST"}),
+    (("--serve-port",), {"type": int, "metavar": "PORT"}),
+    (("--config-check",), {"action": "store_true"}),
+    (("--prune-backups",), {"nargs": "?", "const": 30, "type": int, "metavar": "DAYS"}),
+    (("--prune-metrics",), {"nargs": "?", "const": 90, "type": int, "metavar": "DAYS"}),
+    (("--test-notify",), {"action": "store_true"}),
+    (("--debug-log",), {"nargs": "?", "const": 40, "type": int, "metavar": "N"}),
+    (("--debug-clear",), {"action": "store_true"}),
+    (("--settings",), {"nargs": "*", "metavar": "KEY=VALUE"}),
+    (("--schedule",), {"choices": ("install", "status", "remove"),
+                       "metavar": "ACTION"}),
+    (("--fuzzy",), {"type": str, "metavar": "QUERY"}),
+    (("--filter",), {"type": str, "metavar": "TAG"}),
+    (("--info",), {"type": str, "metavar": "MODEL"}),
+    (("--lifetime",), {"action": "store_true"}),
+    (("--tag",), {"nargs": 2, "type": str, "metavar": ("MODEL", "TAG")}),
+    (("--watch",), {"action": "store_true"}),
+    (("--watch-interval",), {"type": int, "metavar": "SEC"}),
+    (("--watch-runs",), {"type": int, "metavar": "N"}),
+    (("--daemon",), {"action": "store_true"}),
+    (("--every",), {"type": int, "metavar": "SEC"}),
+    (("--once",), {"action": "store_true"}),
+    (("--anomalies",), {"action": "store_true"}),
+    (("--group-by-owner",), {"action": "store_true"}),
+    (("--webhook",), {"type": str, "metavar": "URL"}),
+    (("--update",), {"action": "store_true"}),
+    (("--update-check",), {"action": "store_true"}),
+    (("--config",), {"type": str, "metavar": "PATH"}),
+    (("--source",), {"choices": ("auto", "api", "ide")}),
+    (("--ide-cache",), {"type": str, "metavar": "PATH"}),
+    (("--catalog-json",), {"nargs": "?", "const": "", "type": str, "metavar": "PATH"}),
+    (("--list-agents",), {"action": "store_true"}),
+    (("--export-agent",), {"type": str, "metavar": "TARGET",
+                           "choices": tuple(agents.targets()) + ("all",)}),
+    (("--export-path",), {"type": str, "metavar": "PATH"}),
+    (("--export-model",), {"type": str, "metavar": "MODEL"}),
+    (("--api-key",), {"type": str, "metavar": "KEY"}),
+    (("--setup",), {"action": "store_true"}),
+    (("--key",), {"type": str, "metavar": "KEY"}),
+    (("--base-url",), {"type": str, "metavar": "URL"}),
+    (("--agent",), {"action": "append", "dest": "agents", "metavar": "TARGET",
+                    "choices": tuple(agents.targets()) + ("all",)}),
+    (("--dry-run",), {"action": "store_true"}),
+    (("--doctor",), {"action": "store_true"}),
+    (("--uninstall",), {"action": "store_true"}),
+    (("--restore-config",), {"action": "store_true"}),
+    (("--keep-cache",), {"action": "store_true"}),
+    (("-y", "--yes"), {"action": "store_true"}),
+    (("--diag",), {"action": "store_true"}),
+    (("--report-bug",), {"nargs": "?", "const": "", "type": str, "metavar": "FILE"}),
+)
+
+# Значения по умолчанию жив здесь, а не в add_argument: argparse иначе
+# затирает значение, заданное до команды (см. _CommandParser.parse_args).
+_DEFAULTS = {
+    "command": None,
+    "version": False, "sync": False, "report": False, "test": False,
+    "probe_model": None, "probe_budget": None, "probe_reset": False,
+    "top": None, "sort": None, "trend": None, "stats": False,
+    "json": None, "export_html": None, "export_csv": None, "history": None,
+    "diff": False, "bench": None, "compare": None, "speed": None,
+    "serve": False, "serve_host": None, "serve_port": None, "serve_action": None,
+    "config_check": False, "prune_backups": None, "prune_metrics": None,
+    "test_notify": False, "debug_log": None, "debug_clear": False,
+    "settings": None, "schedule": None, "fuzzy": None, "filter": None,
+    "info": None, "lifetime": False, "tag": None, "watch": False,
+    "watch_interval": None, "watch_runs": None, "daemon": False,
+    "every": None, "once": False, "anomalies": False, "group_by_owner": False,
+    "webhook": None, "update": False, "update_check": False, "config": None,
+    "source": "auto", "ide_cache": None, "catalog_json": None,
+    "list_agents": False, "export_agent": None, "export_path": None,
+    "export_model": None, "api_key": None, "setup": False, "key": None,
+    "base_url": None, "agents": None, "dry_run": False, "doctor": False,
+    "uninstall": False, "restore_config": False, "keep_cache": False,
+    "yes": False, "diag": False, "report_bug": None, "model": None,
+    "other": None, "action": None, "view": None, "value": None,
+    "args": None, "count": None, "speed_only": False, "check_only": False,
+    "agent_log": None,
+}
+
+# Опции, общие у всех команд, - где они реально нужны.
+_CONN = {
+    "--config": {"type": str, "metavar": "PATH",
+                 "help": "путь к opencode.json/jsonc (иначе по ОС)"},
+    "--key": {"type": str, "metavar": "KEY",
+              "help": "API-ключ (перекрывает конфиг)"},
+    "--base-url": {"type": str, "metavar": "URL",
+                   "help": "base URL шлюза (default: https://api.reformboss.com/v1)"},
+    "--source": {"choices": ("auto", "api", "ide"),
+                 "help": "источник каталога (default: auto)"},
+    "--ide-cache": {"type": str, "metavar": "PATH",
+                    "help": "models-cache.json IDE или JSON-выгрузка API"},
+}
+
+# Прежние глаголы: теперь это обычные флаги/команды. Нужно, чтобы
+# `rb-tui daemon --every 60` и `rb-tui top 5` не умерли после рефакторинга.
+_LEGACY_COMMANDS = {
+    "daemon": ["agent", "run"],
+    "watch": ["agent", "watch"],
+    "top": ["stats", "top"],
+    "schedule": ["agent"],
+    "config-check": ["config", "check"],
+    "autostart": ["agent", "install"],
+    "hooks": ["config"],
+}
+
+
+class _Formatter(argparse.RawDescriptionHelpFormatter):
+    """usage только по видимым опциям: 60 скрытых флагов ломают справку."""
+
+    def add_usage(self, usage, actions, groups, prefix=None):
+        # prefix="" - это argparse вычисляет prog для подкоманд, не трогать.
+        keep = [a for a in actions
+                if a.help is not _S or a.dest == "command"]
+        text = self._format_actions_usage(keep, groups)
+        super().add_usage(f"{self._prog} {text}".strip(), actions, groups,
+                          prefix)
+
+
+class _CommandParser(argparse.ArgumentParser):
+    """Парсер, который дописывает значения по умолчанию после разбора.
+
+    Флаги объявлены с default=SUPPRESS: иначе подкоманда перезатирала бы
+    значение, указанное до неё (`rb-tui --base-url X serve`).
+    """
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("formatter_class", _Formatter)
+        super().__init__(*args, **kwargs)
+
+    def parse_args(self, argv=None, namespace=None):
+        args = super().parse_args(argv, namespace)
+        for attr, value in _DEFAULTS.items():
+            if getattr(args, attr, _S) is _S:
+                setattr(args, attr, value)
+        _normalize(args)
+        return args
+
+
+def _legacy(parser):
+    """Добавить старые плоские флаги, не перекрывая объявленные заново."""
+    known = parser._option_string_actions
+    for names, kwargs in _LEGACY_FLAGS:
+        if any(name in known for name in names):
+            continue
+        parser.add_argument(*names, default=_S, help=_S, **kwargs)
+
+
+def _conn(parser, *names):
+    """Показать общие опции соединения в справке команды."""
+    known = parser._option_string_actions
+    for name in names:
+        if name in known:
+            continue
+        kwargs = dict(_CONN[name])
+        help_text = kwargs.pop("help")
+        parser.add_argument(name, default=_S, help=help_text, **kwargs)
+
+
+def _build_parser():
+    parser = _CommandParser(
+        prog="rb-tui",
+        description="Каталог моделей ReformBoss для OpenCode: синк, пробы, "
+                    "метрики, дашборд, фоновый агент.",
+        epilog=(
+            "примеры:\n"
+            "  rb-tui sync                  каталог в конфиг + проверить порцию\n"
+            "  rb-tui probe gpt-5           проверить одну модель\n"
+            "  rb-tui stats top 5 --sort tps\n"
+            "  rb-tui serve                 дашборд на 127.0.0.1:9090\n"
+            "  rb-tui serve stop            остановить дашборд\n"
+            "  rb-tui agent install --every 600\n"
+            "  rb-tui config settings backups_keep=10\n"
+            "\n"
+            "общие флаги (--config, --key, --base-url, --source, --ide-cache)\n"
+            "работают и до команды, и после неё.\n"
+            "без аргументов - интерактивный экран; старые плоские флаги\n"
+            "(--sync, --serve-port, --top 5) тоже по-прежнему действуют."
+        ),
+    )
+    parser.add_argument("--version", action="store_true", default=_S,
+                        help="версия rb-tui")
+    parser.add_argument("-y", "--yes", action="store_true", default=_S,
+                        help="не спрашивать подтверждение")
+    _conn(parser, "--config", "--key", "--base-url", "--source", "--ide-cache")
+    sub = parser.add_subparsers(dest="command", metavar="КОМАНДА")
+
+    def cmd(name, help_text, aliases=()):
+        return sub.add_parser(name, aliases=list(aliases), help=help_text,
+                              description=help_text)
+
+    # --- каталог и конфиг -------------------------------------------------
+    sp = cmd("sync", "синхронизировать каталог ReformBoss с конфигом OpenCode")
+    sp.add_argument("--probe-budget", nargs="?", const=guard.DEFAULT_BUDGET,
+                    type=int, default=_S, metavar="N",
+                    help=f"сколько моделей проверить за прогон (default: {guard.DEFAULT_BUDGET})")
+    _legacy(sp)
+
+    sp = cmd("report", "отчёт по каталогу: что добавилось и пропало")
+    sp.add_argument("--diff", action="store_true", default=_S,
+                    help="diff конфига с последним бэкапом")
+    _legacy(sp)
+
+    sp = cmd("config", "конфиг и настройки rb-tui", )
+    sp.add_argument("action", metavar="ACTION", nargs="?",
+                    choices=("check", "settings", "prune", "tag", "agents",
+                             "export"),
+                    help="check (default) | settings | prune | tag | agents | export")
+    sp.add_argument("args", metavar="ARG", nargs="*",
+                    help="KEY=VALUE для settings, MODEL TAG для tag, "
+                         "TARGET для export")
+    sp.add_argument("--backups", dest="prune_backups", nargs="?", const=30,
+                    type=int, default=_S, metavar="DAYS",
+                    help="удалить бэкапы старше N дней (default: 30)")
+    sp.add_argument("--metrics", dest="prune_metrics", nargs="?", const=90,
+                    type=int, default=_S, metavar="DAYS",
+                    help="удалить метрики старше N дней (default: 90)")
+    sp.add_argument("--path", dest="export_path", default=_S, metavar="PATH",
+                    help="куда записать фрагмент конфига (default: stdout)")
+    sp.add_argument("--model", dest="export_model", default=_S, metavar="MODEL",
+                    help="основная модель для экспорта")
+    sp.add_argument("--api-key", default=_S, metavar="KEY",
+                    help="ключ для фрагмента (default: плейсхолдер)")
+    _legacy(sp)
+
+    # --- пробы и замеры ---------------------------------------------------
+    sp = cmd("test", "проверить порцию моделей (бюджет + ротация)")
+    sp.add_argument("--probe-budget", nargs="?", const=guard.DEFAULT_BUDGET,
+                    type=int, default=_S, metavar="N",
+                    help="сколько моделей проверить (default: %(const)s)")
+    sp.add_argument("--probe-reset", action="store_true", default=_S,
+                    help="снять паузу cooldown перед прогоном")
+    sp.add_argument("--model", dest="probe_model", default=_S, metavar="MODEL",
+                    help="проверить только эту модель")
+    sp.add_argument("--webhook", default=_S, metavar="URL",
+                    help="отправить сводку в вебхук")
+    _legacy(sp)
+
+    sp = cmd("probe", "проверить одну модель (с учётом cooldown)")
+    sp.add_argument("model", metavar="MODEL", help="имя модели из каталога")
+    sp.add_argument("--probe-reset", action="store_true", default=_S,
+                    help="забыть cooldown и проверить сейчас")
+    _legacy(sp)
+
+    sp = cmd("bench", "бенчмарк: задачи, A/B-сравнение, скорость")
+    sp.add_argument("model", metavar="MODEL", help="основная модель")
+    sp.add_argument("other", metavar="OTHER", nargs="?",
+                    help="вторая модель для A/B-сравнения")
+    sp.add_argument("--speed", dest="speed_only", action="store_true",
+                    default=_S, help="только tokens/s, без задач")
+    _legacy(sp)
+
+    # --- метрики ----------------------------------------------------------
+    sp = cmd("stats", "метрики: сводка, топ, история, аномалии")
+    sp.add_argument("view", metavar="ВИД", nargs="?",
+                    choices=("summary", "top", "history", "trend", "lifetime",
+                             "anomalies", "owners", "info", "search", "filter"),
+                    default=_S,
+                    help="summary (default) | top | history | trend | lifetime | "
+                         "anomalies | owners | info | search | filter")
+    sp.add_argument("value", metavar="ARG", nargs="?", default=_S,
+                    help="модель для history/trend/info, тег для filter, "
+                         "запрос для search, N для top")
+    sp.add_argument("--sort", choices=["ttft", "tps", "rate", "combined"],
+                    default=_S, help="порядок для top")
+    sp.add_argument("--json", nargs="?", const="", type=str, default=_S,
+                    metavar="PATH", help="выгрузить метрики в JSON")
+    sp.add_argument("--html", dest="export_html", nargs="?", const="",
+                    type=str, default=_S, metavar="PATH",
+                    help="выгрузить HTML-отчёт")
+    sp.add_argument("--csv", dest="export_csv", nargs="?", const="",
+                    type=str, default=_S, metavar="PATH", help="выгрузить CSV")
+    sp.add_argument("--webhook", default=_S, metavar="URL",
+                    help="отправить сводку в вебхук")
+    _legacy(sp)
+
+    # --- дашборд ----------------------------------------------------------
+    sp = cmd("serve", "веб-дашборд")
+    sp.add_argument("action", metavar="ACTION", nargs="?", default=_S,
+                    choices=("start", "stop", "status"),
+                    help="start (default) | stop | status")
+    sp.add_argument("--stop", dest="serve_action", action="store_const",
+                    const="stop", default=_S, help="остановить запущенный дашборд")
+    sp.add_argument("--status", dest="serve_action", action="store_const",
+                    const="status", default=_S, help="работает ли дашборд и где")
+    sp.add_argument("--host", dest="serve_host", default=_S, metavar="HOST",
+                    help="адрес (default: 127.0.0.1)")
+    sp.add_argument("--port", dest="serve_port", type=int, default=_S,
+                    metavar="PORT", help="порт (default: 9090)")
+    _legacy(sp)
+
+    # --- фоновый агент ----------------------------------------------------
+    sp = cmd("agent", "фоновый агент: статус, цикл, лог, автозапуск")
+    sp.add_argument("action", metavar="ACTION", nargs="?", default=_S,
+                    choices=("status", "cycle", "run", "watch", "log",
+                             "install", "remove"),
+                    help="status (default) | cycle | run | watch | log | "
+                         "install | remove")
+    sp.add_argument("--every", type=int, default=_S, metavar="SEC",
+                    help="интервал цикла в секундах (default: 300)")
+    sp.add_argument("--probe-budget", nargs="?", const=guard.DEFAULT_BUDGET,
+                    type=int, default=_S, metavar="N",
+                    help="моделей на цикл для install/run")
+    sp.add_argument("--interval", dest="watch_interval", type=int, default=_S,
+                    metavar="SEC", help="интервал watch (default: 300)")
+    sp.add_argument("--runs", dest="watch_runs", type=int, default=_S,
+                    metavar="N", help="циклов watch (0 - бесконечно)")
+    sp.add_argument("--lines", dest="agent_log", nargs="?", const=20,
+                    type=int, default=_S, metavar="N",
+                    help="строк agent.log для action=log (default: 20)")
+    _legacy(sp)
+
+    # --- установка и диагностика -----------------------------------------
+    sp = cmd("setup", "первая настройка: ключ + конфиги агентов")
+    sp.add_argument("--agent", action="append", dest="agents",
+                    choices=tuple(agents.targets()) + ("all",), default=_S,
+                    metavar="TARGET", help="настроить только этих агентов "
+                                           "(можно повторить)")
+    sp.add_argument("--dry-run", action="store_true", default=_S,
+                    help="показать план, ничего не записывая")
+    _legacy(sp)
+
+    sp = cmd("doctor", "проверить ключ, каталог и конфиги агентов")
+    _legacy(sp)
+
+    sp = cmd("update", "обновить standalone-бинарник")
+    sp.add_argument("--check", dest="check_only", action="store_true",
+                    default=_S, help="только сказать, есть ли новая версия")
+    _legacy(sp)
+
+    sp = cmd("uninstall", "удалить rb-tui: кеш, ключ и бинарник (если можно)")
+    sp.add_argument("--restore-config", action="store_true", default=_S,
+                    help="вернуть конфиг OpenCode из бэкапа")
+    sp.add_argument("--keep-cache", action="store_true", default=_S,
+                    help="не трогать метрики и ключ")
+    sp.add_argument("--dry-run", action="store_true", default=_S,
+                    help="показать, что будет удалено")
+    _legacy(sp)
+
+    sp = cmd("debug", "журналы отладки: показать, очистить, проверить уведомления")
+    sp.add_argument("count", metavar="N", nargs="?", type=int, const=40,
+                    default=_S, help="сколько записей показать (default: 40)")
+    sp.add_argument("--clear", dest="debug_clear", action="store_true",
+                    default=_S, help="очистить журналы")
+    sp.add_argument("--notify", dest="test_notify", action="store_true",
+                    default=_S, help="проверить desktop-уведомления")
+    sp.add_argument("--report", dest="report_bug", nargs="?", const="",
+                    type=str, default=_S, metavar="FILE",
+                    help="открыть Issue с отчётом о падении")
+    _legacy(sp)
+
+    sp = cmd("diag", "собрать диагностику для отчёта об ошибке")
+    _legacy(sp)
+
+    sp = cmd("version", "показать версию")
+    _legacy(sp)
+
+    _legacy(parser)
     return parser
 
 
-_SUBCOMMANDS = {
-    "sync": ["--sync"],
-    "report": ["--report"],
-    "test": ["--test"],
-    "stats": ["--stats"],
-    "top": ["--top"],
-    "doctor": ["--doctor"],
-    "setup": ["--setup"],
-    "update": ["--update"],
-    "uninstall": ["--uninstall"],
-    "daemon": ["--daemon"],
-    "watch": ["--watch"],
-    "serve": ["--serve"],
-    "diag": ["--diag"],
-    "config-check": ["--config-check"],
-    "schedule": ["--schedule"],
-}
+def _normalize(args):
+    """Команда -> плоские атрибуты, которые читает main().
+
+    main() остался на старых атрибутах: так разбор меняет только справку,
+    а не поведение команд.
+    """
+    cmd = getattr(args, "command", None)
+    if not cmd:
+        return args
+
+    if cmd in ("sync", "report", "test", "doctor", "setup", "uninstall", "diag"):
+        setattr(args, cmd, True)
+
+    elif cmd == "probe":
+        args.probe_model = args.model
+
+    elif cmd == "bench":
+        if args.speed_only:
+            args.speed = args.model
+        elif args.other:
+            args.compare = [args.model, args.other]
+        else:
+            args.bench = args.model
+
+    elif cmd == "stats":
+        # Экспорт сам по себе остаётся экспортом: сводка не должна
+        # перехватывать вывод раньше `--json`.
+        quiet = ("json", "export_html", "export_csv", "webhook")
+        view = args.view or (None if any(_is_active(getattr(args, name))
+                                         for name in quiet) else "summary")
+        if view == "summary":
+            args.stats = True
+        elif view == "top":
+            args.top = int(args.value) if args.value else 10
+        elif view == "owners":
+            args.group_by_owner = True
+        elif view == "search":
+            args.fuzzy = args.value
+        elif view in ("history", "trend", "info", "filter"):
+            setattr(args, view, args.value)
+        elif view == "lifetime":
+            args.lifetime = True
+        elif view == "anomalies":
+            args.anomalies = True
+
+    elif cmd == "serve":
+        args.serve = True
+        if not args.serve_action:
+            args.serve_action = args.action or "start"
+
+    elif cmd == "agent":
+        action = args.action or "status"
+        if action == "status":
+            args.schedule = "status"
+        elif action == "cycle":
+            args.daemon, args.once = True, True
+        elif action == "run":
+            args.daemon = True
+        elif action == "watch":
+            args.watch = True
+        elif action == "log":
+            if args.agent_log is None:
+                args.agent_log = 20
+        elif action in ("install", "remove"):
+            args.schedule = action
+
+    elif cmd == "config":
+        action = args.action or "check"
+        if action == "check":
+            args.config_check = True
+        elif action == "settings":
+            if args.settings is None:
+                args.settings = list(args.args)
+        elif action == "prune":
+            if args.prune_backups is None and args.prune_metrics is None:
+                args.prune_backups, args.prune_metrics = 30, 90
+        elif action == "tag":
+            args.tag = list(args.args)
+        elif action == "agents":
+            args.list_agents = True
+        elif action == "export":
+            args.export_agent = args.args[0] if args.args else "all"
+
+    elif cmd == "update":
+        if args.check_only:
+            args.update_check = True
+        else:
+            args.update = True
+
+    elif cmd == "debug":
+        if not (args.debug_clear or args.test_notify
+                or args.report_bug is not None):
+            args.debug_log = args.count or 40
+
+    elif cmd == "version":
+        args.version = True
+
+    return args
+
 
 # Действия, которые нельзя совмещать: раньше лишний флаг молча игнорировался.
 _ACTIONS = (
@@ -211,11 +537,12 @@ _ACTIONS = (
     ("update", "--update"),
     ("probe_reset", "--probe-reset"),
     ("prune_backups", "--prune-backups"),
-    ("settings", "--settings"),
     ("prune_metrics", "--prune-metrics"),
     ("test_notify", "--test-notify"),
     ("debug_log", "--debug-log"),
     ("debug_clear", "--debug-clear"),
+    ("agent_log", "agent log"),
+    ("settings", "--settings"),
     ("schedule", "--schedule"),
     ("list_agents", "--list-agents"),
     ("setup", "--setup"),
@@ -253,12 +580,12 @@ _ACTIONS = (
 
 
 def _expand_subcommands(argv):
-    """`rb-tui sync` → `rb-tui --sync`, `rb-tui schedule install` → флаг."""
+    """Старые глаголы в новую форму: `rb-tui top 5` -> `rb-tui stats top 5`."""
     if not argv:
         return argv
     head = argv[0].lower()
-    if head in _SUBCOMMANDS:
-        return _SUBCOMMANDS[head] + argv[1:]
+    if head in _LEGACY_COMMANDS:
+        return _LEGACY_COMMANDS[head] + argv[1:]
     return argv
 
 
@@ -266,12 +593,69 @@ def _is_active(value):
     return value is not None and value is not False
 
 
+def _validate_command(parser, args, cmd):
+    """Опции команды, которые повисли бы без действия.
+
+    Подпарсер сам не знает, что `--sort` нужен только виду top, а `--lines`
+    только действию log. Здесь именно эти пары и проверяются.
+    """
+    action = getattr(args, "action", None)
+    view = getattr(args, "view", None)
+
+    if cmd == "stats" and args.sort is not None and view != "top":
+        parser.error("--sort нужен для top: rb-tui stats top 5 --sort tps")
+
+    if cmd == "agent":
+        if args.every is not None and action not in ("run", "install", "cycle"):
+            parser.error("--every работает с `rb-tui agent run|install|cycle`")
+        if args.probe_budget is not None and action not in (
+                "run", "install", "cycle"):
+            parser.error("--probe-budget работает с `rb-tui agent "
+                         "run|install|cycle`")
+        if (args.watch_interval is not None or args.watch_runs is not None) \
+                and action != "watch":
+            parser.error("--interval и --runs работают с `rb-tui agent watch`")
+        if args.agent_log is not None and action != "log":
+            parser.error("--lines работает с `rb-tui agent log`")
+
+    if cmd == "config":
+        if (args.prune_backups is not None or args.prune_metrics is not None) \
+                and action != "prune":
+            parser.error("--backups и --metrics работают с `rb-tui config prune`")
+        if (args.export_path is not None or args.export_model is not None
+                or args.api_key is not None) and action != "export":
+            parser.error("--path, --model и --api-key работают с `rb-tui "
+                         "config export`")
+        if action == "tag":
+            if len(args.args or ()) != 2:
+                parser.error("нужны MODEL и TAG: rb-tui config tag gpt-5 work")
+        elif args.args and action in ("check", "prune", "agents"):
+            parser.error(f"лишние аргументы для `rb-tui config {action}`")
+
+    if cmd == "bench" and args.speed_only and args.other:
+        parser.error("--speed измеряет одну модель: rb-tui bench MODEL --speed")
+
+    if cmd == "debug" and args.count is not None and (
+            args.debug_clear or args.test_notify
+            or args.report_bug is not None):
+        parser.error("число строк имеет смысл только в `rb-tui debug [N]`")
+
+
 def _validate_args(parser, args):
     """Не дать флагам молча игнорироваться.
 
     Раньше `--sync --report` показывал только синк, а `--probe-budget` без
     прогона не делал ничего. Теперь это ошибка с подсказкой.
+
+    С командой (`rb-tui stats top --sort tps`) набор опций уже задан
+    подпарсером, поэтому проверяются только смысловые пары внутри команды.
+    Плоские флаги проверяются как раньше: они могут противоречить друг другу.
     """
+    cmd = getattr(args, "command", None)
+    if cmd:
+        _validate_command(parser, args, cmd)
+        return
+
     active = [flag for attr, flag in _ACTIONS
               if _is_active(getattr(args, attr))]
     if len(active) > 1:
@@ -427,7 +811,7 @@ def main(argv=None):
             fail(f"  {e}")
         if newer:
             print(y(f"  есть новая версия: v{current} → v{latest}"))
-            print(dim("  обновить: rb-tui --update"))
+            print(dim("  обновить: rb-tui update"))
         else:
             print(g(f"  уже последняя версия: v{current}"))
         return
@@ -451,6 +835,19 @@ def main(argv=None):
                 print("  " + line)
         else:
             print(dim("  журнал пока пуст"))
+        return
+
+    if args.agent_log:
+        from rb_tui import agent
+        lines = agent.tail(max(1, args.agent_log))
+        print(f"  {agent.AGENT_LOG}")
+        if lines:
+            print()
+            for line in lines:
+                print("  " + line.rstrip("\n"))
+        else:
+            print(dim("  агент ещё ничего не писал: запусти `rb-tui agent "
+                      "install` или `rb-tui agent cycle`"))
         return
 
     if args.debug_clear:
@@ -608,6 +1005,23 @@ def main(argv=None):
             print(out, end="" if out.endswith("\n") else "\n")
         return
 
+    # Дашборд останавливаем и смотрим без конфига: это про процесс, не про модели.
+    if args.serve and args.serve_action in ("stop", "status"):
+        if args.serve_action == "stop":
+            ok, message = stop_serve(args.serve_host, args.serve_port)
+            print((g if ok else y)("  " + message))
+            if not ok:
+                sys.exit(1)
+            return
+        info = serve_status(args.serve_host, args.serve_port)
+        if info["running"]:
+            mins, secs = divmod(info["uptime"] or 0, 60)
+            print(g(f"  дашборд работает: {info['url']} (pid {info['pid']}, "
+                    f"{mins}м {secs}с)"))
+        else:
+            print(y(f"  дашборд не работает: {info['url']} свободен"))
+        return
+
     config_path = utils.get_config()
     if not os.path.isfile(config_path):
         print(r(f"конфиг не найден: {config_path}"))
@@ -695,8 +1109,8 @@ def main(argv=None):
         return
 
     if args.serve:
-        serve(host=args.serve_host or "127.0.0.1",
-              port=args.serve_port or 9090)
+        serve(host=args.serve_host or DEFAULT_HOST,
+              port=args.serve_port or DEFAULT_PORT)
         return
 
     if args.fuzzy:

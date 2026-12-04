@@ -532,7 +532,7 @@ class NotifyTest(unittest.TestCase):
             commands.notify_update_available()
         out = buf.getvalue()
         self.assertIn("9.9.9", out)
-        self.assertIn("--update", out)
+        self.assertIn("rb-tui update", out)
 
     def test_source_run_is_silent(self):
         from rb_tui import commands

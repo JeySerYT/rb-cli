@@ -1,78 +1,130 @@
 # rb-tui guide
 
-Language: [Русский](guide.md) | **English**
+Language: [Russian](guide.md) | **English**
 
-The main scenarios. Full flag list: `rb-tui --help`.
+Walkthrough of the main scenarios. Full command list: `rb-tui --help`, and
+per command: `rb-tui <command> --help`.
 
 ## Setup
 
 ```bash
-rb-tui --setup         # API key + configs for OpenCode, Claude Code and other agents
-rb-tui --doctor        # check everything at once: key, catalog, configs
+rb-tui setup      # key plus configs for OpenCode, Claude Code and other agents
+rb-tui doctor     # check everything at once: key, catalog, agent configs
 ```
 
 ## Catalog and config
 
 ```bash
-rb-tui                # interactive mode: sync, probes, debugging
-rb-tui --sync          # sync the catalog, update the config, probe models
-rb-tui --report        # report: what is in the catalog and in the config
+rb-tui                       # interactive mode: diff, checks, debugging
+rb-tui sync                  # reconcile the catalog, update config, probe models
+rb-tui sync --probe-budget 0 # config only, do not spend probes
+rb-tui report                # report: what is in the catalog and in the config
+rb-tui config                # is the config healthy?
+rb-tui config settings       # what rb-tui itself has configured
 ```
 
 ## Probing models
 
 ```bash
-rb-tui --test          # probe a batch of models (TTFT, TPS, health)
-rb-tui --probe-model deepseek-v4   # probe a single model
-rb-tui --top 10        # top by TTFT; --sort tps | rate | combined
-rb-tui --trend deepseek-v4  # latency chart
+rb-tui test                       # probe a batch (TTFT, TPS, health)
+rb-tui test --model deepseek-v4   # this model only
+rb-tui probe deepseek-v4          # one model, respecting the cooldown
+rb-tui bench deepseek-v4          # benchmark on typical tasks
+rb-tui bench a b                  # compare two models
+rb-tui bench a --speed            # tokens/s only
+```
+
+## Metrics
+
+```bash
+rb-tui stats                      # summary over all recorded probes
+rb-tui stats top 10               # top by TTFT; --sort tps | rate | combined
+rb-tui stats history deepseek-v4  # measurement table for a model
+rb-tui stats trend deepseek-v4    # latency chart
+rb-tui stats anomalies            # what degraded
+rb-tui stats owners               # group by owner
+rb-tui stats search fast          # fuzzy search across the catalog
+rb-tui stats --json out.json      # dump metrics (also --html, --csv)
 ```
 
 ## Background agent
 
-Every 5 minutes it syncs the catalog and probes one model, so the whole list is covered in a day:
+Every 5 minutes it reconciles the catalog and probes one model, so a full pass
+covers the list within a day:
 
 ```bash
-rb-tui --schedule install    # add to autostart
-rb-tui --schedule status     # check that it is running
-rb-tui --schedule remove     # remove from autostart
+rb-tui agent install                   # add to autostart
+rb-tui agent install --every 600 --probe-budget 2
+rb-tui agent                           # is it installed?
+rb-tui agent cycle                     # one cycle right now
+rb-tui agent run                       # loop in this terminal, no autostart
+rb-tui agent watch --runs 3            # poll the catalog N times
+rb-tui agent log --lines 30           # tail of agent.log
+rb-tui agent remove                    # drop from autostart
+```
+
+## Settings and cleanup
+
+```bash
+rb-tui config settings backups_enabled=off  # stop copying the config
+rb-tui config settings backups_keep=10      # keep at most N copies
+rb-tui config settings                      # current settings and file path
+rb-tui config prune                         # backups older than 30, metrics than 90 days
+rb-tui config prune --backups 7             # backups only
+rb-tui config tag deepseek-v4 work          # tag a model for filtering
+rb-tui config agents                        # where we can write configs
 ```
 
 ## Notifications
 
 ```bash
-rb-tui --test-notify               # check desktop notifications
-rb-tui --webhook https://...       # summary to Slack, Discord or a generic endpoint
+rb-tui debug --notify                # test desktop notifications
+rb-tui stats --webhook https://...   # summary to Slack, Discord or generic
 ```
 
 ## Catalog without the API
 
-iishko-ide keeps a local copy of the catalog, and rb-tui reads it without calling the gateway:
+iishko-ide keeps a local copy of the catalog, rb-tui reads it without gateway
+requests:
 
 ```bash
-rb-tui --source ide --report
-rb-tui --source ide --catalog-json catalog.json
+rb-tui --source ide report
+rb-tui --source ide config export --path ./configs
 ```
 
 ## Export to other agents
 
 ```bash
-rb-tui --source ide --export-agent opencode
-rb-tui --source ide --export-agent codex --export-model deepseek-v4.1-flash
-rb-tui --source ide --export-agent all --export-path ./configs
+rb-tui config export opencode
+rb-tui config export codex --model deepseek-v4.1-flash
+rb-tui --source ide config export all --path ./configs
 ```
 
 ## Dashboard
 
 ```bash
-rb-tui --serve         # http://127.0.0.1:9090: search, filters, model cards
+rb-tui serve                 # http://127.0.0.1:9090 - search, filters, cards
+rb-tui serve --port 9091     # another port
+rb-tui serve status          # is it running and where
+rb-tui serve stop            # stop it without hunting for the Ctrl+C window
 ```
 
 ## Debugging and updates
 
 ```bash
-rb-tui --diag               # diagnostics for a bug report
-rb-tui --debug-log 50       # latest entries from the debug folder
-rb-tui --update-check       # check for a new version
-rb-tui --update             # update the binary
+rb-tui diag                 # diagnostics for a bug report
+rb-tui debug                # last 40 entries from the debug folder
+rb-tui debug 50             # last 50
+rb-tui debug --clear        # wipe the logs
+rb-tui debug --report       # open an issue with the diagnostics attached
+rb-tui update --check       # check for a new version
+rb-tui update               # update the binary
+rb-tui uninstall --dry-run  # show what would be removed
 ```
+
+## Legacy flat flags
+
+`--sync`, `--serve-port`, `--top 5`, `--probe-model` and the other 60 flags keep
+working: there is no need to rewrite scripts or the commands from older READMEs.
+They are hidden from `--help` so the help fits on one screen. The only new
+top-level verbs are `rb-tui version` and `rb-tui serve stop`.

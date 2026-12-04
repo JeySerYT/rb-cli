@@ -133,10 +133,10 @@ say "==> установлено: $INSTALL_DIR/rb-tui"
 
 if [ "${RB_TUI_SETUP:-}" = "1" ]; then
     say "==> настройка: ключ и конфиги агентов"
-    "$INSTALL_DIR/rb-tui" --setup
+    "$INSTALL_DIR/rb-tui" setup
 else
-    say "    дальше: rb-tui --setup   (ключ + конфиги агентов)"
-    say "    удалить: rb-tui --uninstall   или uninstall.sh"
+    say "    дальше: rb-tui setup   (ключ + конфиги агентов)"
+    say "    удалить: rb-tui uninstall   или uninstall.sh"
 fi
 
 case ":${PATH}:" in

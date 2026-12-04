@@ -35,11 +35,12 @@ Archives for all platforms are on the [Releases](https://github.com/JeySerYT/rb-
 ## Quick start
 
 ```bash
-rb-tui --setup         # API key + agent configs in one step
+rb-tui setup           # API key + agent configs in one step
 rb-tui                 # interactive mode
-rb-tui --test          # probe models
-rb-tui --top 10        # top by TTFT
-rb-tui --serve         # dashboard at http://127.0.0.1:9090
+rb-tui test            # probe models
+rb-tui stats top 10    # top by TTFT
+rb-tui serve           # dashboard at http://127.0.0.1:9090
+rb-tui serve stop      # and stop it without hunting for the window
 ```
 
 Full command list: `rb-tui --help`. Common scenarios: [docs/guide.en.md](docs/guide.en.md).

@@ -95,5 +95,5 @@ def set_value(key, raw):
 def summary_lines():
     data = load()
     lines = [f"  {key} = {value!r}" for key, value in sorted(data.items())]
-    lines.append("  менять: rb-tui --settings ключ=значение")
+    lines.append("  менять: rb-tui config settings ключ=значение")
     return lines

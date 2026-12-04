@@ -8,7 +8,7 @@
 #   RB_TUI_INSTALL_DIR  куда ставить rb-tui.exe
 #                       (по умолч. %LOCALAPPDATA%\rb-tui\bin)
 #   RB_TUI_BASE_URL     свой базовый URL вместо GitHub (для тестов)
-#   RB_TUI_SETUP        =1 - сразу запустить rb-tui --setup
+#   RB_TUI_SETUP        =1 - сразу запустить rb-tui setup
 #
 # Сообщения в консоль намеренно на ASCII: Windows PowerShell 5.1 читает
 # файл без BOM как ANSI, и кириллица в строковых литералах ломает разбор.
@@ -93,10 +93,10 @@ try {
     }
     if ($env:RB_TUI_SETUP -eq "1") {
         Write-Host "==> setup: key and agent configs"
-        & $rbTui --setup
+        & $rbTui setup
     } else {
-        Write-Host "    next: rb-tui --setup   (key and agent configs)"
-        Write-Host "    remove: rb-tui --uninstall   or uninstall.ps1"
+        Write-Host "    next: rb-tui setup   (key and agent configs)"
+        Write-Host "    remove: rb-tui uninstall   or uninstall.ps1"
     }
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

@@ -3,6 +3,31 @@
 Все значимые изменения rb-tui. Формат – [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версии – [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [Не выпущено]
+
+### Добавлено
+
+- Команды вместо стены флагов: `rb-tui sync`, `rb-tui probe gpt-5`,
+  `rb-tui stats top 5 --sort tps`, `rb-tui agent install --every 600`,
+  `rb-tui config settings backups_keep=10`, `rb-tui serve stop`,
+  `rb-tui debug 50`, `rb-tui version`. У каждой команды своя справка.
+- `serve status` и `serve stop`: дашборд пишет `serve.json` в папку кеша,
+  поэтому останавливается из другого терминала, без поиска окна с Ctrl+C.
+- `agent log [N]` – последние строки `agent.log` прямо из консоли.
+- Настройки rb-tui в `CACHE/settings.json` (`rb-tui config settings`):
+  `backups_enabled`, `backups_keep`, `backups_days`, плюс автоочистка бэкапов
+  в фоновом агенте. На чистой системе без папки конфига cleanup не падает.
+- Пункт `s` в интерактивном меню – те же настройки.
+
+### Изменено
+
+- `rb-tui --help` занимает один экран: 16 команд вместо 66 плоских флагов.
+  Старые флаги (`--sync`, `--top 5`, `--probe-model`, `--serve-port`) и старые
+  глаголы (`daemon`, `watch`, `schedule`, `config-check`) работают как раньше,
+  но в справке скрыты.
+- TPS считается и для ответов одним чанком: раньше метрика появлялась только
+  когда приходил второй чанк, поэтому у половины живых моделей TPS не было.
+
 ## [0.7.0-beta.3] - 2026-12-04
 
 ### Добавлено

@@ -28,8 +28,20 @@ def _rotate_log():
             tail = f.readlines()[-KEEP_LOG_LINES:]
         with open(AGENT_LOG, "w", encoding="utf-8") as f:
             f.writelines(tail)
-    except OSError:
-        pass
+    except OSError as e:
+        debug.warn("agent", "ротация agent.log не удалась", error=str(e))
+
+
+def tail(limit=20):
+    """Последние N строк agent.log: этим пользуется `rb-tui agent log`."""
+    try:
+        with open(AGENT_LOG, encoding="utf-8", errors="replace") as f:
+            return f.readlines()[-max(1, limit):]
+    except FileNotFoundError:
+        return []
+    except OSError as e:
+        debug.warn("agent", "agent.log не читается", error=str(e))
+        return []
 
 
 def log_line(message, echo=False):
@@ -41,8 +53,8 @@ def log_line(message, echo=False):
         _rotate_log()
         with open(AGENT_LOG, "a", encoding="utf-8") as f:
             f.write(line + "\n")
-    except OSError:
-        pass
+    except OSError as e:
+        debug.warn("agent", "строка не легла в agent.log", error=str(e))
     debug.event("agent", text)
     if echo:
         print(line)

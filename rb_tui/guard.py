@@ -113,7 +113,7 @@ def cooldown_status_line():
         return None
     reason = state.get("reason") or "сработала защита API"
     return (f"пробы на паузе ещё {human_left(left)} ({reason}). "
-            f"Снять досрочно: rb-tui --probe-reset")
+            f"Снять досрочно: rb-tui test --probe-reset")
 
 
 def daily_used(state=None):
