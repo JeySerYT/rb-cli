@@ -245,6 +245,8 @@ def prune_backups(days=30, dry_run=False, keep=None):
     cutoff = now - days * 86400
     removed = 0
     directory = os.path.dirname(CONFIG) or "."
+    if not os.path.isdir(directory):
+        return 0        # папки конфига ещё нет: на чистой системе чистить нечего
     prefix = backup_prefix()
     names = sorted(f for f in os.listdir(directory) if f.startswith(prefix))
     over_cap = set(names[:-keep]) if keep and len(names) > keep else set()

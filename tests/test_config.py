@@ -424,6 +424,12 @@ class BackupToggleTest(unittest.TestCase):
         prefix = utils.backup_prefix()
         return sorted(f for f in os.listdir(self.tmp.name) if f.startswith(prefix))
 
+    def test_prune_without_config_dir_is_not_fatal(self):
+        # Чистая система: папки с конфиг нет, а агент уже зовёт cleanup.
+        ghost = os.path.join(self.tmp.name, "absent", "opencode.json")
+        with mock.patch.object(utils, "CONFIG", ghost):
+            self.assertEqual(utils.prune_backups(days=1, keep=1), 0)
+
     def test_disabled_makes_no_copy(self):
         settings.set_value("backups_enabled", "off")
         self.assertIsNone(utils.backup_config())
