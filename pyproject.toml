@@ -9,7 +9,7 @@ description = "ReformBoss model catalog manager – sync, test, benchmark, dashb
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-keywords = ["reformboss", "opencode", "models", "ai"]
+keywords = ["reformboss", "opencode", "models", "ai", "llm", "benchmark", "ttft", "tps", "dashboard", "cli", "claude-code", "codex"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Environment :: Console",

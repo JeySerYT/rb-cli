@@ -1,11 +1,12 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="rb-tui" width="100%">
+  <img src="assets/banner.svg" alt="rb-tui: сверка конфига, замеры TTFT/TPS и локальный дашборд для каталога моделей ReformBoss" width="100%">
 </p>
 
 [![tests](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml/badge.svg)](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml)
 [![release](https://img.shields.io/github/v/release/JeySerYT/rb-tui?include_prereleases&label=release)](https://github.com/JeySerYT/rb-tui/releases)
 
-CLI и локальный дашборд для каталога моделей ReformBoss.
+CLI и локальный дашборд для каталога моделей ReformBoss: сверка конфига,
+замеры TTFT/TPS, алерты и экспорт в OpenCode, Claude Code и Codex.
 
 **Русский** | [English](README.en.md)
 

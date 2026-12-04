@@ -1,11 +1,12 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="rb-tui" width="100%">
+  <img src="assets/banner.svg" alt="rb-tui: config sync, TTFT/TPS benchmarks and a local dashboard for the ReformBoss model catalog" width="100%">
 </p>
 
 [![tests](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml/badge.svg)](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml)
 [![release](https://img.shields.io/github/v/release/JeySerYT/rb-tui?include_prereleases&label=release)](https://github.com/JeySerYT/rb-tui/releases)
 
-CLI and local dashboard for the ReformBoss model catalog.
+CLI and local dashboard for the ReformBoss model catalog: config sync,
+TTFT/TPS benchmarks, alerts, and export to OpenCode, Claude Code, and Codex.
 
 [Русский](README.md) | **English**
 
