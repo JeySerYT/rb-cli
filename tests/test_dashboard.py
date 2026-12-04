@@ -61,6 +61,21 @@ class DashboardHttpTest(unittest.TestCase):
         self.assertIn("version", data)
         self.assertIn("uptime_seconds", data)
 
+    def test_rejects_non_loopback_host(self):
+        self.server.allowed_hosts = {"127.0.0.1", "localhost", "::1"}
+        self.addCleanup(setattr, self.server, "allowed_hosts", None)
+        import socket
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        s.sendall(b"GET /health HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n")
+        data = b""
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        s.close()
+        self.assertEqual(data.split(b"\r\n")[0], b"HTTP/1.0 400 Bad Request")
+
     def test_api_view_has_owner_tag_and_error_fields(self):
         status, _, body = self.get("/api/view")
         self.assertEqual(status, 200)
