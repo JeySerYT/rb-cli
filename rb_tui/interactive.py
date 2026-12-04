@@ -63,6 +63,7 @@ def _menu_items(new, gone):
         ("Инструменты", "f", "фильтр"),
         ("Инструменты", "r", "отчёт"),
         ("Инструменты", "a", "агент"),
+        ("Инструменты", "s", "настройки"),
         ("Инструменты", "x", "отладка"),
         ("Инструменты", "n", "уведомления"),
         ("Инструменты", "u", "обновление"),
@@ -252,6 +253,10 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
                 if answer is not None and answer.strip().lower() in ("y", "д", "yes"):
                     ok, msg = sched.install()
                     print(g(f"  {msg}") if ok else r(f"  {msg}"))
+
+        elif choice == "s":
+            from rb_tui import settings
+            print("\n".join(settings.summary_lines()))
 
         elif choice == "x":
             print(dim("  " + debug.paths()["dir"]))

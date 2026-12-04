@@ -1,6 +1,7 @@
 from rb_tui import agents
 from rb_tui import catalog
 from rb_tui import ide
+from rb_tui import settings
 from rb_tui import sync, utils
 from unittest import mock
 import json
@@ -543,6 +544,12 @@ class SyncTest(unittest.TestCase):
             mock.patch.object(sync, "LOG", self.log),
             mock.patch.object(sync, "apply_edits", return_value=(True, "bak")),
             mock.patch.object(sync, "log_auto"),
+            # auto_sync вызывает auto_cleanup: без этих двух патчей тесты
+            # чистили бы мои настоящие бэкапы и читали настоящий settings.json.
+            mock.patch.object(utils, "CONFIG",
+                              os.path.join(self.tmp.name, "opencode.json")),
+            mock.patch.object(settings, "PATH",
+                              os.path.join(self.tmp.name, "settings.json")),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

@@ -755,7 +755,12 @@ class OneCycleTest(unittest.TestCase):
         summary, results = agent.one_cycle(
             "https://x/v1", None, ["a", "b"], fetch=self.fetch)
         self.assertIn("каталог=2", summary)
-        agent.auto_sync.assert_not_called()
+        # auto_sync вызывается и без изменений: внутри него периодическая
+        # очистка бэкапов, иначе агент на спокойном каталоге не убирает ничего.
+        agent.auto_sync.assert_called_once()
+        call_new, call_gone = agent.auto_sync.call_args[0][:2]
+        self.assertEqual(call_new, [])
+        self.assertEqual(call_gone, [])
         self.assertIsNone(results)
 
     def test_new_models_are_synced(self):
