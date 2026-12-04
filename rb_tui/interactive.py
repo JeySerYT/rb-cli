@@ -1,10 +1,3 @@
-"""Интерактивный режим: запуск rb-tui без аргументов.
-
-Экран компактный: три строки статуса и меню в несколько строк. Полный отчёт
-со списком моделей печатается только по `r` или `--report`, чтобы обычный
-запуск не уводил терминал в прокрутку.
-"""
-
 import contextlib
 import io
 from datetime import datetime
@@ -189,7 +182,6 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
 
         elif choice == "4" and (last_results or new or gone):
             ts = datetime.now().strftime("%d.%m.%Y %H:%M")
-            lines = [f"── Проверка {ts} ──"]
             if last_results:
                 oks = [m for m, s, *_ in last_results if s == "OK"]
                 errs = [m for m, s, *_ in last_results if s == "ERR"]

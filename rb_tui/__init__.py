@@ -1,5 +1,3 @@
-"""rb-tui: ReformBoss model catalog manager."""
-
 import os
 import re
 

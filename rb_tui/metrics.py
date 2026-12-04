@@ -1,5 +1,3 @@
-"""Управление историей метрик: загрузка, сохранение, агрегация."""
-
 import json
 import os
 from datetime import datetime
@@ -376,7 +374,6 @@ def find_anomalies(metrics, threshold=1.5, min_delta=0.3):
                     "ratio": round(avg_recent / avg_older, 2),
                 })
 
-        # Падение success rate
         recent_hist = hist[-5:]
         older_hist = hist[:-5]
         if older_hist and recent_hist:

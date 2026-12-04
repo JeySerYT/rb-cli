@@ -1,5 +1,3 @@
-"""Consolidated tests."""
-
 from rb_tui import agents
 from rb_tui import catalog
 from rb_tui import ide
@@ -11,9 +9,6 @@ import tempfile
 import time
 import unittest
 
-
-
-# === from test_catalog.py ===
 
 def write(path, payload):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -162,8 +157,6 @@ class UnknownSourceTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_ide.py ===
 
 def write(path, payload):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -345,8 +338,6 @@ class NoSecretsTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_agents.py ===
 
 DETAILS = [
     {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "provider": "anthropic",
@@ -538,8 +529,6 @@ class WriteTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_sync.py ===
 
 class SyncTest(unittest.TestCase):
     def setUp(self):

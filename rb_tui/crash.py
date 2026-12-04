@@ -1,11 +1,3 @@
-"""Непредвиденная ошибка → отчёт → Issue на GitHub по шаблону.
-
-В публичный бинарник нельзя вшить GitHub-токен: его вытащат и забанят.
-Поэтому отчёт не отправляется тайно. При падении rb-tui сохраняет
-диагностику, вычищает секреты и открывает браузер с уже заполненной формой
-`issues/new?template=bug_report.md`. Пользователю остаётся нажать «Create».
-"""
-
 import locale
 import os
 import platform
@@ -46,8 +38,6 @@ def repo():
     return update.repo()
 
 
-# ── санитайзер ──
-
 def sanitize(text):
     """Убрать ANSI-коды, ключи, токены и домашний путь из отчёта."""
     value = _ANSI.sub("", str(text or ""))
@@ -80,8 +70,6 @@ def _masked_argv(argv):
             out.append(arg)
     return out
 
-
-# ── диагностика ──
 
 def diag_block(exc_type=None, exc=None, tb=None):
     """Текстовая диагностика для отчёта и команды --diag."""
@@ -116,8 +104,6 @@ def diagnostics_text():
     """Вывод `--diag`: без сети и без разбора конфига."""
     return diag_block()
 
-
-# ── отчёт и ссылка ──
 
 def issue_title(exc_type=None, exc=None):
     if exc_type is None:
@@ -212,8 +198,6 @@ def open_issue(url):
     except Exception:
         return False
 
-
-# ── обработка падения ──
 
 def _can_prompt():
     if os.environ.get("RB_TUI_NO_REPORT_PROMPT"):
@@ -311,8 +295,6 @@ def install():
     if previous_thread is not None:
         threading.excepthook = thread_hook
 
-
-# ── --report-bug ──
 
 def _title_from_report(body):
     match = re.search(r"`([^`\n]{1,120})`", body)

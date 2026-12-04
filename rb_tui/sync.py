@@ -1,5 +1,3 @@
-"""Автосинхронизация каталога с конфигом, бэкапы, rollback."""
-
 import json
 import os
 from datetime import datetime
@@ -11,7 +9,6 @@ from rb_tui.utils import (
     backup_prefix,
 )
 from rb_tui.config import apply_edits
-
 
 
 def load_prev_catalog():

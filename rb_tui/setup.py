@@ -1,19 +1,3 @@
-"""Настройка rb-tui за один шаг: ключ и конфиги агентов.
-
-`rb-tui --setup` делает всю рутину для нового пользователя:
-
-1. находит ключ (`--key`, переменные окружения, сохранённый ключ) или просит
-   вставить его вручную;
-2. проверяет ключ запросом каталога и показывает, сколько моделей доступно;
-3. прописывает провайдера `reformboss` тем агентам, что стоят на машине.
-
-Чужие конфиги целиком не перезаписываются: правка вставляется фрагментом,
-перед записью делается копия `.bak`, после записи JSON/TOML перечитывается
-заново. Если проверка не прошла, файл остаётся нетронутым. Для агентов без
-файла конфига (Cursor, Cline/Roo/Kilo) готовый фрагмент кладётся в кеш
-rb-tui, а в выводе печатается короткая инструкция.
-"""
-
 import json
 import os
 import shutil
@@ -40,8 +24,6 @@ DEFAULT_BASE = "https://api.reformboss.com/v1"
 # Предпочтительный порядок основной модели: сначала разумные дефолты шлюза.
 PRIMARY_PREFS = ("deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-1-flash")
 
-
-# ── ключ и адрес шлюза ──
 
 def resolve_key(explicit=None, env=None, settings=None):
     """Вернуть `(ключ, откуда)`; первый найденный источник выигрывает."""
@@ -88,8 +70,6 @@ def primary_model(models):
                 return mid
     return ids[0]
 
-
-# ── разбор JSONC с сохранением комментариев ──
 
 def _skip_comment(text, i):
     if text.startswith("//", i):
@@ -386,8 +366,6 @@ def _merge_env(raw, env_block):
     return insert_member(raw, root_open, root_close, block)
 
 
-# ── вспомогательные операции с файлами ──
-
 def _read_text(path):
     with open(path, encoding="utf-8-sig") as f:
         return f.read()
@@ -411,8 +389,6 @@ def _warn(target, message):
 def _snippet_dir():
     return os.path.join(utils.CACHE, "agent-configs")
 
-
-# ── определение установленных агентов ──
 
 def detect_agents(env=None, home=None):
     """Множество агентов, которые похожи на установленные на машине."""
@@ -469,8 +445,6 @@ def detect_agents(env=None, home=None):
                 found.add(target)
     return found
 
-
-# ── установка по агентам ──
 
 def install_opencode(details, base, key, dry_run=False, env=None, home=None):
     path = paths.discover_config(None, env, home)
@@ -707,8 +681,6 @@ def run(key=None, base_url=None, agents=None, dry_run=False,
         say(dim("  вернуть бэкапы: удалить файлы рядом с конфигом с суффиксом .bak-*"))
     return lines, 0
 
-
-# ── диагностика ──
 
 def doctor(settings=None, env=None, home=None, out=None):
     """Проверить ключ, каталог и конфиги агентов. Возвращает код возврата."""

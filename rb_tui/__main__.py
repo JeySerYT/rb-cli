@@ -1,5 +1,3 @@
-"""python -m rb_tui"""
-
 from rb_tui import crash, debug
 
 # Ставим перехват до импорта CLI: иначе ошибка при импорте останется без отчёта.

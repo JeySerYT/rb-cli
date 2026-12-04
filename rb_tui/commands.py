@@ -1,5 +1,3 @@
-"""Общие сценарии CLI: пробы, бенчмарки, поиск и наблюдение."""
-
 import sys
 import time
 from datetime import datetime
@@ -133,7 +131,6 @@ def cmd_fuzzy(query, metrics):
 
     print(bold(f"  РЕЗУЛЬТАТЫ ПО ЗАПРОСУ: {query}"))
     print(f"  {'Модель':<34} {'Статус':<9} {'TTFT':<8} {'Success':<8}")
-    print(dim("  " + "─" * 65))
     for mid, st, avg_t, rate in sorted(
             results, key=lambda x: avg_ttft(metrics, x[0]) or 999):
         st_badge = g("stable") if st == "stable" else (

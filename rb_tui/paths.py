@@ -1,17 +1,3 @@
-"""Пути OpenCode и rb-tui на разных ОС.
-
-OpenCode ищет глобальный конфиг в платформенном каталоге: `%APPDATA%\\opencode`
-на Windows, `~/Library/Application Support/opencode` на macOS и
-`$XDG_CONFIG_HOME/opencode` на Linux. Дополнительно он читает старый
-`~/.config/opencode` и машинный каталог (`%ProgramData%`, `/etc/opencode`,
-`/Library/Application Support/opencode`).
-
-В одном каталоге могут лежать `opencode.json` и `opencode.jsonc`; второй
-загружается позже и потому важнее. Раньше rb-tui знал только жёстко
-зашитый `~/.config/opencode/opencode.json`, из-за чего на Windows и macOS
-не находил конфиг вообще.
-"""
-
 import os
 import sys
 

@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Напечатать секцию CHANGELOG.md для версии из тега.
-
-    python scripts/release_notes.py v0.5.0-beta.2 > notes.md
-
-Если секции нет, возвращает код 1 – CI тогда использует запасной вариант.
-"""
-
 import re
 import sys
 from pathlib import Path

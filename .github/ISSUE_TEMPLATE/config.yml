@@ -3,6 +3,9 @@ contact_links:
   - name: Скачать последнюю версию
     url: https://github.com/JeySerYT/rb-tui/releases
     about: Готовые бинарники для Linux, macOS и Windows
+  - name: Гид по командам
+    url: https://github.com/JeySerYT/rb-tui/blob/main/docs/guide.md
+    about: Основные сценарии и флаги
   - name: Сообщить об уязвимости
     url: https://github.com/JeySerYT/rb-tui/security/advisories/new
     about: Приватный отчёт, не публичный Issue

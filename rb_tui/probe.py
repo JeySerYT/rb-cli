@@ -1,5 +1,3 @@
-"""Тестирование моделей: probe, speed-тест, fingerprint."""
-
 import json
 import time
 import urllib.error

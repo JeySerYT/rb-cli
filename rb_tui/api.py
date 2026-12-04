@@ -1,5 +1,3 @@
-"""ReformBoss API: получение каталога, управление ключом."""
-
 import json
 import os
 import re

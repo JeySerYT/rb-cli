@@ -1,5 +1,3 @@
-"""Consolidated tests."""
-
 from rb_tui import config, utils
 from rb_tui import crash
 from rb_tui import paths
@@ -13,9 +11,6 @@ import sys
 import tempfile
 import unittest
 
-
-
-# === from test_config.py ===
 
 BASE = """{
   // чужой провайдер стоит первым – его трогать нельзя
@@ -162,8 +157,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_paths.py ===
-
 def write(path, text="{}"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -297,8 +290,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_utils.py ===
-
 class SetupTest(unittest.TestCase):
     def test_setup_runs_once(self):
         with mock.patch.object(utils, "_SETUP_DONE", False), \
@@ -429,8 +420,6 @@ class AtomicWriteTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_crash.py ===
 
 class SanitizeTest(unittest.TestCase):
     def test_hides_api_key(self):

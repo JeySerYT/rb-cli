@@ -1,5 +1,3 @@
-"""Consolidated tests."""
-
 from contextlib import redirect_stdout
 from http.server import HTTPServer
 from rb_tui import console
@@ -18,9 +16,6 @@ import unittest
 import urllib.error
 import urllib.request
 
-
-
-# === from test_dashboard.py ===
 
 def sample():
     data = {}
@@ -96,8 +91,6 @@ class DashboardHttpTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_dashboard_view.py ===
 
 def sample_metrics():
     data = {}
@@ -180,8 +173,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_render.py ===
-
 class RenderMenuTest(unittest.TestCase):
     def test_groups_keys_and_hint(self):
         out = io.StringIO()
@@ -260,8 +251,6 @@ class ReportSourceTest(unittest.TestCase):
         self.assertIn("НЕ НАЙДЕН", text)
 
 
-# === from test_console.py ===
-
 class ReconfigureTest(unittest.TestCase):
     def test_stream_without_reconfigure_is_skipped(self):
         self.assertFalse(console._reconfigure(io.StringIO()))
@@ -303,8 +292,6 @@ class WaitTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_export.py ===
 
 SAMPLE = {
     "model-x": [

@@ -1,5 +1,3 @@
-"""Работа с opencode.json: чтение, правки, diff, проверка."""
-
 import json
 import os
 import re
@@ -316,7 +314,6 @@ def config_check():
     issues = []
     raw = read_raw()
 
-    # Валидный JSON
     try:
         data = json.loads(strip_jsonc(raw))
     except json.JSONDecodeError as e:
@@ -334,7 +331,6 @@ def config_check():
         issues.append("❌ reformboss.models должен быть объектом")
         models = {}
 
-    # Дубликаты (по имени, без учёта регистра)
     seen = {}
     for mid in models:
         normal = mid.lower().strip()
@@ -346,7 +342,6 @@ def config_check():
         elif mid != mid.strip():
             issues.append(f"⚠ Пробелы по краям в имени модели: '{mid}'")
 
-    # Настройки
     settings = prov.get("settings", {})
     if not isinstance(settings, dict):
         issues.append("❌ reformboss.settings должен быть объектом")
@@ -390,7 +385,6 @@ def config_check():
     elif not re.match(r"^https?://", str(base)):
         issues.append(f"⚠ baseURL не похож на URL: {base}")
 
-    # Модели без name / с пустым name
     for mid, val in models.items():
         if not isinstance(val, dict):
             issues.append(f"⚠ Модель '{mid}' должна быть объектом")
@@ -400,7 +394,6 @@ def config_check():
         elif not str(val.get("name", "")).strip():
             issues.append(f"⚠ Модель '{mid}' с пустым name")
 
-    # Сверка с последним сохранённым каталогом (без сети)
     try:
         with open(STATE, encoding="utf-8") as f:
             catalog = json.load(f).get("models") or []
