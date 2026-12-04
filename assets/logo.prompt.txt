@@ -1,1 +1,0 @@
-A minimal monochrome icon: a terminal frame with a cursor column on the left, three signal bars inside (different heights, like a pulse/a probe), and a checkmark in the lower right. White/light-gray on transparent, no gradients or text.

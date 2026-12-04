@@ -1,13 +1,21 @@
-"""Тесты проб: детект защиты, остановка прогона, повторы, SSE."""
+"""Consolidated tests."""
 
+from datetime import datetime
+from rb_tui import alerts, metrics
+from rb_tui import guard
+from rb_tui import metrics
+from rb_tui import probe
+from unittest import mock
 import io
 import json
+import os
+import tempfile
 import unittest
 import urllib.error
-from unittest import mock
 
-from rb_tui import probe
 
+
+# === from test_probe.py ===
 
 OK = ("OK", 0.5, 0.6, 0.9, 3, "", "")
 
@@ -213,6 +221,528 @@ class ReadStreamTest(unittest.TestCase):
         self.assertEqual(tokens, 4)
         self.assertEqual(msg, "")
         error.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_metrics.py ===
+
+def ok_entry():
+    return {"ts": "2026-01-01 00:00", "status": "OK", "ttft": 1.0,
+            "total_time": 1.0, "tokens": 3}
+
+
+class AddMetricTest(unittest.TestCase):
+    def test_stores_error_message(self):
+        data = metrics.add_metric({}, "m", "ERR", None, 0.2, 0,
+                                  msg="no_channel_for_model")
+        self.assertEqual(data["m"][0]["status"], "ERR")
+        self.assertEqual(data["m"][0]["msg"], "no_channel_for_model")
+
+    def test_skips_empty_message(self):
+        data = metrics.add_metric({}, "m", "OK", 1.0, 1.0, 3)
+        self.assertNotIn("msg", data["m"][0])
+
+    def test_stores_tts_and_computes_tps(self):
+        data = metrics.add_metric({}, "m", "OK", 1.0, 2.0, 11, tts=1.5)
+        entry = data["m"][0]
+        self.assertEqual(entry["tts"], 1.5)
+        # 11 токенов за окно генерации 2.0 - 1.0 = 1.0 с.
+        self.assertEqual(entry["tps"], 11.0)
+
+    def test_no_tps_without_stream(self):
+        data = metrics.add_metric({}, "m", "OK", 1.0, 2.0, 11)
+        self.assertNotIn("tts", data["m"][0])
+        self.assertNotIn("tps", data["m"][0])
+
+    def test_trims_history(self):
+        data = {}
+        for _ in range(metrics.MAX_HISTORY + 5):
+            data = metrics.add_metric(data, "m", "OK", 1.0, 1.0, 3)
+        self.assertEqual(len(data["m"]), metrics.MAX_HISTORY)
+
+    def test_trims_to_latest_entries(self):
+        data = {}
+        for i in range(metrics.MAX_HISTORY + 1):
+            data = metrics.add_metric(data, "m", "OK", float(i), 1.0, 3)
+        self.assertEqual(data["m"][0]["ttft"], 1.0)
+
+
+class StatusTest(unittest.TestCase):
+    def test_unknown_without_history(self):
+        self.assertEqual(metrics.model_status({}, "m"), "unknown")
+
+    def test_stable_after_three_ok(self):
+        data = {}
+        for _ in range(3):
+            data = metrics.add_metric(data, "m", "OK", 1.0, 1.0, 3)
+        self.assertEqual(metrics.model_status(data, "m"), "stable")
+
+    def test_dead_when_errors_dominate(self):
+        data = {"m": [dict(ok_entry(), status="ERR", ttft=None) for _ in range(3)]}
+        self.assertEqual(metrics.model_status(data, "m"), "dead")
+
+    def test_unstable_on_mixed_results(self):
+        data = {"m": [ok_entry(), dict(ok_entry(), status="ERR", ttft=None)]}
+        self.assertEqual(metrics.model_status(data, "m"), "unstable")
+
+
+class AggregatesTest(unittest.TestCase):
+    def test_success_rate_avg_and_min(self):
+        data = {"m": [
+            dict(ok_entry(), ttft=1.0),
+            dict(ok_entry(), status="ERR", ttft=None),
+            dict(ok_entry(), ttft=3.0),
+        ]}
+        self.assertEqual(metrics.success_rate(data, "m"), 67)
+        self.assertEqual(metrics.avg_ttft(data, "m"), 2.0)
+
+    def test_empty_aggregates_are_none(self):
+        self.assertIsNone(metrics.avg_ttft({}, "m"))
+        self.assertIsNone(metrics.avg_tts({}, "m"))
+        self.assertIsNone(metrics.avg_tps({}, "m"))
+        self.assertIsNone(metrics.success_rate({}, "m"))
+        self.assertIsNone(metrics.full_stats({}, "m"))
+
+    def test_tts_and_tps_aggregates(self):
+        data = {"m": [
+            dict(ok_entry(), tts=1.2, tps=12.0),
+            dict(ok_entry(), tts=1.6, tps=8.0),
+            dict(ok_entry(), tts=None),
+        ]}
+        self.assertEqual(metrics.avg_tts(data, "m"), 1.4)
+        self.assertEqual(metrics.avg_tps(data, "m"), 10.0)
+        stats = metrics.full_stats(data, "m")
+        self.assertEqual(stats["avg_tts"], 1.4)
+        self.assertEqual(stats["avg_tps"], 10.0)
+        self.assertEqual(stats["min_tts"], 1.2)
+        self.assertEqual(stats["max_tts"], 1.6)
+
+    def test_health_score_without_data(self):
+        self.assertEqual(metrics.health_score({}), 50)
+
+    def test_full_stats_counts(self):
+        data = {}
+        data = metrics.add_metric(data, "m", "OK", 1.0, 1.0, 3)
+        data = metrics.add_metric(data, "m", "ERR", None, 0.5, 0, msg="no_channel_for_model")
+        stats = metrics.full_stats(data, "m")
+        self.assertEqual(stats["total"], 2)
+        self.assertEqual(stats["ok"], 1)
+        self.assertEqual(stats["err"], 1)
+        self.assertEqual(stats["success_rate"], 50)
+
+
+class HistoryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.log = os.path.join(self.tmp.name, "metrics.jsonl")
+        self.hot = os.path.join(self.tmp.name, "metrics.json")
+        for patcher in (
+            mock.patch.object(metrics, "METRICS_LOG", self.log),
+            mock.patch.object(metrics, "METRICS_HISTORY", self.hot),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_record_metric_appends_full_history(self):
+        data = metrics.record_metric(
+            {}, "m", "OK", 1.0, 2.0, 10, fingerprint="fp1", tts=1.2,
+        )
+        metrics.record_metric(
+            data, "m", "OK", 1.0, 2.0, 10, fingerprint="fp2", tts=1.2,
+        )
+        history = metrics.load_history("m")
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[0]["model"], "m")
+        self.assertEqual(history[1]["fp"], "fp2")
+
+    def test_marks_fingerprint_change(self):
+        data = metrics.record_metric({}, "m", "OK", 1.0, 1.0, 3, fingerprint="a")
+        data = metrics.record_metric(data, "m", "OK", 1.0, 1.0, 3, fingerprint="b")
+        self.assertEqual(data["m"][-1]["fp_changed"], {"from": "a", "to": "b"})
+
+    def test_prune_history_removes_old_entries(self):
+        lines = [
+            {"ts": "2000-01-01 00:00", "model": "m", "status": "OK"},
+            {"ts": "2999-01-01 00:00", "model": "m", "status": "OK"},
+        ]
+        with open(self.log, "w", encoding="utf-8") as f:
+            f.write("\n".join(json.dumps(x) for x in lines) + "\n")
+        metrics.save_metrics({"m": [
+            dict(lines[0]), dict(lines[1]),
+        ]})
+        kept, removed = metrics.prune_history(days=1)
+        self.assertEqual((kept, removed), (1, 1))
+        self.assertEqual(len(metrics.load_history()), 1)
+        self.assertEqual(len(metrics.load_metrics()["m"]), 1)
+
+    def test_corrupt_file_is_quarantined(self):
+        with open(self.hot, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        self.assertEqual(metrics.load_metrics(), {})
+        self.assertFalse(os.path.exists(self.hot))
+        self.assertTrue(any(
+            ".corrupt-" in name for name in os.listdir(self.tmp.name)
+        ))
+
+    def test_timestamp_has_offset(self):
+        data = metrics.add_metric({}, "m", "OK", 1.0, 1.0, 1)
+        self.assertIsNotNone(datetime.fromisoformat(data["m"][0]["ts"]).tzinfo)
+
+    def test_prune_history_mixed_timestamp_formats(self):
+        lines = [
+            {"ts": "2000-01-01T00:00:00+00:00", "model": "m", "status": "OK"},
+            {"ts": "2000-01-01 00:00", "model": "m", "status": "OK"},
+            {"ts": "2999-01-01T00:00:00+00:00", "model": "m", "status": "OK"},
+        ]
+        with open(self.log, "w", encoding="utf-8") as f:
+            f.write("\n".join(json.dumps(x) for x in lines) + "\n")
+        kept, removed = metrics.prune_history(days=1)
+        self.assertEqual((kept, removed), (1, 2))
+
+    def test_prune_history_skips_null_timestamp(self):
+        lines = [
+            {"ts": None, "model": "m", "status": "OK"},
+            {"ts": "2999-01-01 00:00", "model": "m", "status": "OK"},
+        ]
+        with open(self.log, "w", encoding="utf-8") as f:
+            f.write("\n".join(json.dumps(x) for x in lines) + "\n")
+        kept, removed = metrics.prune_history(days=1)
+        self.assertEqual((kept, removed), (1, 1))
+
+
+class AnomaliesTest(unittest.TestCase):
+    def _ok(self, **kw):
+        entry = dict(ok_entry(), **kw)
+        return entry
+
+    def test_requires_absolute_ttft_delta(self):
+        data = {"m": [self._ok(ttft=0.1), self._ok(ttft=0.1),
+                      self._ok(ttft=0.2), self._ok(ttft=0.2)]}
+        types = [a["type"] for a in metrics.find_anomalies(data)]
+        self.assertNotIn("ttft_spike", types)
+
+    def test_detects_tts_spike(self):
+        data = {"m": [self._ok(tts=1.0), self._ok(tts=1.0),
+                      self._ok(tts=1.0), self._ok(tts=3.0)]}
+        types = [a["type"] for a in metrics.find_anomalies(data)]
+        self.assertIn("tts_spike", types)
+
+    def test_detects_tps_drop(self):
+        data = {"m": [self._ok(tps=20.0), self._ok(tps=20.0),
+                      self._ok(tps=20.0), self._ok(tps=2.0)]}
+        types = [a["type"] for a in metrics.find_anomalies(data)]
+        self.assertIn("tps_drop", types)
+
+    def test_detects_fingerprint_change(self):
+        data = {"m": [
+            self._ok(fp="a"), self._ok(fp="a"),
+            self._ok(fp="b", fp_changed={"from": "a", "to": "b"}),
+            self._ok(fp="b"),
+        ]}
+        found = [a for a in metrics.find_anomalies(data)
+                 if a["type"] == "fingerprint_change"]
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["from"], "a")
+        self.assertEqual(found[0]["to"], "b")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_guard.py ===
+
+class GuardTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state_path = os.path.join(self.tmp.name, "probe-state.json")
+        patcher = mock.patch.object(guard, "PROBE_STATE", self.state_path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_defaults_when_state_missing(self):
+        state = guard.load_state()
+        self.assertEqual(state["cooldown_until"], 0)
+        self.assertEqual(state["last_probe"], {})
+        self.assertEqual(state["day_probes"], 0)
+
+    def test_corrupt_state_falls_back_to_defaults(self):
+        with open(self.state_path, "w", encoding="utf-8") as f:
+            f.write("{это не json")
+        state = guard.load_state()
+        self.assertEqual(state["total_probes"], 0)
+        self.assertEqual(state["last_probe"], {})
+
+    def test_rotation_prefers_unprobed_models(self):
+        live = ["a", "b", "c", "d", "e"]
+        first = guard.pick_targets(live, budget=2)
+        self.assertEqual(first, ["a", "b"])
+        guard.mark_probed(first)
+
+        second = guard.pick_targets(live, budget=2)
+        self.assertEqual(second, ["c", "d"])
+        self.assertFalse(set(first) & set(second))
+        guard.mark_probed(second)
+
+        self.assertEqual(guard.pick_targets(live, budget=2), ["e", "a"])
+
+    def test_budget_never_exceeds_available_models(self):
+        self.assertEqual(guard.pick_targets(["only"], budget=10), ["only"])
+
+    def test_daily_limit_and_clamp(self):
+        with mock.patch.object(guard, "DEFAULT_DAILY_BUDGET", 2):
+            guard.mark_probed(["a", "b"])
+            self.assertEqual(guard.daily_remaining(), 0)
+            self.assertEqual(guard.clamp_budget(10), 0)
+
+    def test_reserve_counts_every_request(self):
+        ok, msg = guard.reserve(3, ["a"])
+        self.assertTrue(ok, msg)
+        self.assertEqual(guard.daily_used(), 3)
+        self.assertEqual(guard.load_state()["total_probes"], 3)
+        self.assertIn("a", guard.load_state()["last_probe"])
+
+    def test_can_reserve_does_not_spend_until_commit(self):
+        ok, msg = guard.can_reserve(3)
+        self.assertTrue(ok, msg)
+        self.assertEqual(guard.daily_used(), 0)
+        guard.commit(3, ["a"])
+        self.assertEqual(guard.daily_used(), 3)
+        self.assertIn("a", guard.load_state()["last_probe"])
+
+    def test_reserve_refuses_over_daily_limit_without_spending(self):
+        with mock.patch.object(guard, "DEFAULT_DAILY_BUDGET", 2):
+            ok, msg = guard.reserve(3, ["a"])
+        self.assertFalse(ok)
+        self.assertIn("лимит", msg)
+        self.assertEqual(guard.daily_used(), 0)
+
+    def test_reserve_refuses_during_cooldown(self):
+        guard.set_cooldown(60, "catalog_probe_detected")
+        ok, msg = guard.reserve(1, ["a"])
+        self.assertFalse(ok)
+        self.assertIn("паузе", msg)
+        self.assertEqual(guard.daily_used(), 0)
+
+    def test_daily_counter_resets_on_new_day(self):
+        guard.mark_probed(["a"])
+        state = guard.load_state()
+        state["day"] = "2000-01-01"
+        state["day_probes"] = 99
+        guard.save_state(state)
+        self.assertEqual(guard.daily_used(), 0)
+
+    def test_cooldown_roundtrip(self):
+        self.assertIsNone(guard.cooldown_status_line())
+        guard.set_cooldown(60, "catalog_probe_detected")
+        line = guard.cooldown_status_line()
+        self.assertIsNotNone(line)
+        self.assertIn("паузе", line)
+        self.assertGreater(guard.cooldown_remaining(), 0)
+        guard.clear_cooldown()
+        self.assertIsNone(guard.cooldown_status_line())
+
+    def test_human_left(self):
+        self.assertEqual(guard.human_left(30), "30 сек")
+        self.assertEqual(guard.human_left(120), "2 мин")
+        self.assertEqual(guard.human_left(3660), "1 ч 1 мин")
+
+    def test_jitter_stays_within_bounds(self):
+        for _ in range(20):
+            value = guard.jitter(3.0)
+            self.assertGreaterEqual(value, 3.0)
+            self.assertLessEqual(value, 3.0 + 1.2 + 1e-9)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_alerts.py ===
+
+def ok_entry(**kw):
+    base = {"ts": "2026-01-01 00:00", "status": "OK", "ttft": 1.0,
+            "total_time": 1.0, "tokens": 3}
+    base.update(kw)
+    return base
+
+
+class AlertsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(
+            alerts, "ALERTS_STATE", os.path.join(self.tmp.name, "alerts.json"),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_dedup_window(self):
+        self.assertTrue(alerts._should_notify("k", hours=1))
+        self.assertFalse(alerts._should_notify("k", hours=1))
+        self.assertTrue(alerts._should_notify("other", hours=1))
+
+    def test_notify_anomalies_is_deduplicated(self):
+        data = {"m": [
+            ok_entry(ttft=1.0), ok_entry(ttft=1.0),
+            ok_entry(ttft=1.0), ok_entry(ttft=5.0),
+        ]}
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts.notify_anomalies(data)
+            alerts.notify_anomalies(data)
+        self.assertEqual(notify.call_count, 1)
+
+    def test_webhook_formats_have_text(self):
+        data = {"m": [ok_entry()]}
+        for fmt in ("slack", "discord", "generic"):
+            payload = alerts.build_webhook_payload(data, fmt=fmt)
+            self.assertIsInstance(payload.get("text") or payload.get("content"), str)
+        self.assertIn("blocks", alerts.build_webhook_payload(data, fmt="slack"))
+
+    def test_webhook_format_detection(self):
+        self.assertEqual(alerts.webhook_format("https://hooks.slack.com/x"), "slack")
+        self.assertEqual(alerts.webhook_format("https://discord.com/api/webhooks/x"), "discord")
+        self.assertEqual(alerts.webhook_format("https://example.com/hook"), "generic")
+        self.assertEqual(alerts.webhook_format("https://api.telegram.org/bot1/sendMessage"), "telegram")
+        self.assertEqual(alerts.webhook_format("https://discordapp.com/api/webhooks/x"), "discord")
+
+    def test_webhook_format_is_host_based(self):
+        # Подстрока в пути или query не делает ссылку хуком этого сервиса.
+        self.assertEqual(alerts.webhook_format("https://example.com/?next=slack.com"), "generic")
+        self.assertEqual(alerts.webhook_format("https://example.com/telegram"), "generic")
+        self.assertEqual(alerts.webhook_format("https://slack.com.evil.example/x"), "generic")
+        self.assertEqual(alerts.webhook_format("https://notdiscord.com/x"), "generic")
+        self.assertEqual(alerts.webhook_format(""), "generic")
+        self.assertEqual(alerts.webhook_format(None), "generic")
+
+    def test_send_webhook_rejects_file_scheme(self):
+        self.assertFalse(alerts.send_webhook("file:///etc/passwd", {"text": "x"}))
+
+    def test_send_webhook_retries(self):
+        calls = []
+
+        def fake_urlopen(req, timeout=10):
+            calls.append(req)
+            if len(calls) < 3:
+                raise OSError("network")
+            return mock.MagicMock()
+
+        with mock.patch.object(alerts.urllib.request, "urlopen", fake_urlopen), \
+                mock.patch.object(alerts.time, "sleep", lambda *_: None):
+            ok = alerts.send_webhook("https://example.com", {"text": "x"}, retries=2)
+        self.assertTrue(ok)
+        self.assertEqual(len(calls), 3)
+
+    def test_success_drop_uses_percentages(self):
+        data = {"m": [ok_entry() for _ in range(5)]
+                      + [ok_entry(status="ERR") for _ in range(5)]}
+        text = alerts.build_webhook_payload(data, fmt="generic")["text"]
+        self.assertIn("success 100.0% → 0.0%", text)
+
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts.notify_anomalies(data)
+        self.assertIn("100.0% → 0.0%", notify.call_args.args[1])
+
+    def test_fingerprint_anomaly_has_message(self):
+        data = {"m": [
+            ok_entry(fp="a"), ok_entry(fp="a"),
+            ok_entry(fp="b", fp_changed={"from": "a", "to": "b"}),
+            ok_entry(fp="b"),
+        ]}
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts.notify_anomalies(data)
+        self.assertIn("fingerprint", notify.call_args.args[1].lower())
+
+
+class DesktopNotifyTest(unittest.TestCase):
+    def test_dispatch_by_os(self):
+        report = {"ok": True, "channel": "x", "detail": ""}
+        with mock.patch.object(alerts, "_notify_windows_report", return_value=report) as win, \
+                mock.patch.object(alerts, "_notify_macos", return_value=True) as mac, \
+                mock.patch.object(alerts, "_notify_linux", return_value=True) as lin:
+            alerts.desktop_notify("t", "m", system="Windows")
+            alerts.desktop_notify("t", "m", system="Darwin")
+            alerts.desktop_notify("t", "m", system="Linux")
+        win.assert_called_once()
+        mac.assert_called_once()
+        lin.assert_called_once()
+
+    def test_hint_differs_per_os(self):
+        hints = {alerts.notify_hint(name) for name in ("Windows", "Darwin", "Linux")}
+        self.assertEqual(len(hints), 3)
+
+    def test_macos_passes_text_as_arguments(self):
+        with mock.patch.object(alerts.shutil, "which", return_value="/usr/bin/osascript"), \
+                mock.patch.object(alerts, "_run", return_value=True) as run:
+            self.assertTrue(alerts._notify_macos("t", "m", "normal"))
+        args = run.call_args.args[0]
+        self.assertEqual(args[0], "osascript")
+        self.assertEqual(args[-2:], ["t", "m"])
+
+    def test_macos_without_osascript_fails(self):
+        with mock.patch.object(alerts.shutil, "which", return_value=None):
+            self.assertFalse(alerts._notify_macos("t", "m", "normal"))
+
+    def test_windows_passes_text_via_env(self):
+        with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DELIVERED")) as run:
+            alerts._notify_windows("Заголовок", "Текст", "normal")
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["RB_TUI_NOTIFY_TITLE"], "Заголовок")
+        self.assertEqual(env["RB_TUI_NOTIFY_MESSAGE"], "Текст")
+
+    def test_windows_reports_delivered(self):
+        with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DELIVERED")):
+            report = alerts.desktop_notify_report("t", "m", system="Windows")
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["channel"], "toast")
+
+    def test_windows_dropped_toast_is_not_success(self):
+        # Главный баг: Show() без ошибки, но Windows тост выбросил.
+        with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DROPPED")):
+            report = alerts.desktop_notify_report("t", "m", system="Windows")
+        self.assertFalse(report["ok"])
+        self.assertIn("не подтвердил", report["detail"])
+
+    def test_windows_disabled_skips_subprocess(self):
+        with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=True), \
+                mock.patch.object(alerts, "_run_capture") as run:
+            report = alerts.desktop_notify_report("t", "m", system="Windows")
+        run.assert_not_called()
+        self.assertFalse(report["ok"])
+        self.assertIn("выключены", report["detail"])
+
+    def test_failed_desktop_notify_prints_console_fallback(self):
+        report = {"ok": False, "channel": "none", "detail": "нет"}
+        with mock.patch.object(alerts, "desktop_notify_report", return_value=report), \
+                mock.patch.object(alerts, "console_alert") as alert:
+            self.assertFalse(alerts.desktop_notify("Тема", "Текст"))
+        alert.assert_called_once_with("Тема", "Текст")
+
+    def test_test_notify_returns_report(self):
+        with mock.patch.object(alerts, "desktop_notify_report",
+                               return_value={"ok": True, "channel": "toast",
+                                             "detail": "тост показан"}):
+            report = alerts.test_notify()
+        self.assertTrue(report["ok"])
 
 
 if __name__ == "__main__":
