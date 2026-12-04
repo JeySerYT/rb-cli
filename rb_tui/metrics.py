@@ -57,11 +57,12 @@ def add_metric(metrics, model_id, status, ttft, total_time, tokens, fingerprint=
     }
     if tts is not None:
         entry["tts"] = tts
+    if tokens and total_time:
         # TPS считаем по окну генерации: всё время минус ожидание первого
         # токена. Делить на total_time - значит штрафовать модель за TTFT.
-        if tokens and total_time:
-            window = total_time - (ttft or 0)
-            entry["tps"] = round(tokens / (window if window > 0 else total_time), 1)
+        # tts для этого не нужен: однокусовые стримы тоже считаются.
+        window = total_time - (ttft or 0)
+        entry["tps"] = round(tokens / (window if window > 0 else total_time), 1)
     if fingerprint:
         entry["fp"] = fingerprint
         prev = next(

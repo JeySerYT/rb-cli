@@ -119,12 +119,19 @@ class EffectiveTpsTest(unittest.TestCase):
                                   r["tokens"], tts=r["tts"])
         self.assertEqual(probe.effective_tps(r), data["m"][-1]["tps"])
 
-    def test_none_without_stream_metrics(self):
-        self.assertIsNone(probe.effective_tps(
-            {"status": "OK", "ttft": 1.0, "tts": None, "total": 1.0,
-             "tokens": 4, "chars": 10}))
+    def test_single_chunk_has_tps_no_tts(self):
+        # Шлюз отдал ответ одним куском: второго чанка нет, но TPS всё равно
+        # считаем по окну генерации (или по total, если окно вышло нулевым).
+        r = {"status": "OK", "ttft": 1.0, "tts": None, "total": 1.0,
+             "tokens": 4, "chars": 10}
+        self.assertEqual(probe.effective_tps(r), 4.0)
+
+    def test_none_without_tokens_or_time(self):
         self.assertIsNone(probe.effective_tps(
             {"status": "OK", "ttft": 1.0, "tts": 1.1, "total": 0,
+             "tokens": 0, "chars": 0}))
+        self.assertIsNone(probe.effective_tps(
+            {"status": "OK", "ttft": 1.0, "tts": 1.1, "total": 2.0,
              "tokens": 0, "chars": 0}))
 
 
@@ -245,10 +252,11 @@ class AddMetricTest(unittest.TestCase):
         # 11 токенов за окно генерации 2.0 - 1.0 = 1.0 с.
         self.assertEqual(entry["tps"], 11.0)
 
-    def test_no_tps_without_stream(self):
+    def test_tps_without_second_chunk(self):
+        # Ответ одним куском (tts нет): TPS всё равно должен считаться.
         data = metrics.add_metric({}, "m", "OK", 1.0, 2.0, 11)
         self.assertNotIn("tts", data["m"][0])
-        self.assertNotIn("tps", data["m"][0])
+        self.assertEqual(data["m"][0]["tps"], 11.0)
 
     def test_trims_history(self):
         data = {}

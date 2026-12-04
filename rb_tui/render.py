@@ -224,8 +224,9 @@ def print_test_table(results, metrics=None):
 
         ttft_s = f"{ttft:.2f}" if ttft is not None else "-"
         tps_s = "-"
-        if tts is not None and tokens and total:
+        if tokens and total:
             # Та же формула, что и в metrics.add_metric: окно генерации.
+            # Второй чанк не обязателен: шлюз может отдать ответ целиком.
             window = total - (ttft or 0)
             tps_s = f"{tokens / (window if window > 0 else total):.1f}"
 
