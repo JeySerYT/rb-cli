@@ -1,6 +1,7 @@
 from rb_tui import config, utils
 from rb_tui import crash
 from rb_tui import paths
+from rb_tui import settings
 from rb_tui import utils
 from unittest import mock
 import io
@@ -50,6 +51,7 @@ class ConfigTest(unittest.TestCase):
         for patcher in (
             mock.patch.object(utils, "CONFIG", self.path),
             mock.patch.object(config, "STATE", os.path.join(self.tmp.name, "state.json")),
+            mock.patch.object(settings, "PATH", os.path.join(self.tmp.name, "settings.json")),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -358,6 +360,97 @@ class FzfFallbackTest(unittest.TestCase):
             self.assertEqual(
                 utils.fzf_multi(["alpha", "beta"], "h", "p> "), ["beta"],
             )
+
+
+class SettingsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "settings.json")
+        patcher = mock.patch.object(settings, "PATH", self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_defaults_without_file(self):
+        self.assertEqual(settings.load(), settings.DEFAULTS)
+
+    def test_corrupt_file_falls_back_to_defaults(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write("{битый")
+        self.assertEqual(settings.load(), settings.DEFAULTS)
+
+    def test_set_bool_and_int(self):
+        ok, _msg = settings.set_value("backups_enabled", "off")
+        self.assertTrue(ok)
+        self.assertFalse(settings.value("backups_enabled"))
+        ok, _msg = settings.set_value("backups_keep", "7")
+        self.assertTrue(ok)
+        self.assertEqual(settings.value("backups_keep"), 7)
+
+    def test_keep_floor_three(self):
+        # совсем без бэкапов откат не сделать, поэтому 1 превращается в 3
+        settings.set_value("backups_keep", "1")
+        self.assertEqual(settings.value("backups_keep"), 3)
+
+    def test_unknown_key_and_bad_value(self):
+        ok, _msg = settings.set_value("нет_такого", "1")
+        self.assertFalse(ok)
+        ok, _msg = settings.set_value("backups_enabled", "может быть")
+        self.assertFalse(ok)
+
+    def test_wrong_types_ignored(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump({"backups_keep": "много", "telemetry_endpoint": 5}, f)
+        self.assertEqual(settings.load()["backups_keep"],
+                         settings.DEFAULTS["backups_keep"])
+
+
+class BackupToggleTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.config = os.path.join(self.tmp.name, "opencode.json")
+        with open(self.config, "w", encoding="utf-8") as f:
+            f.write('{"providers": {}}')
+        for patcher in (
+            mock.patch.object(utils, "CONFIG", self.config),
+            mock.patch.object(settings, "PATH",
+                              os.path.join(self.tmp.name, "settings.json")),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def backups(self):
+        prefix = utils.backup_prefix()
+        return sorted(f for f in os.listdir(self.tmp.name) if f.startswith(prefix))
+
+    def test_disabled_makes_no_copy(self):
+        settings.set_value("backups_enabled", "off")
+        self.assertIsNone(utils.backup_config())
+        self.assertEqual(self.backups(), [])
+
+    def test_enabled_prunes_to_keep(self):
+        settings.set_value("backups_keep", "3")
+        settings.set_value("backups_days", "3650")
+        for i in range(6):
+            stamp = f"202612{i + 1:02d}-000000-000000"
+            with open(self.config + ".bak-" + stamp, "w", encoding="utf-8") as f:
+                f.write("{}")
+            utils.backup_config()
+        survivors = self.backups()
+        self.assertEqual(len(survivors), 3)
+        # оставляем самые свежие по имени (в нём время), а не древние
+        self.assertIn("opencode.json.bak-20261205-000000-000000", survivors)
+        self.assertNotIn("opencode.json.bak-20261201-000000-000000", survivors)
+
+    def test_prune_keep_deletes_even_fresh_files(self):
+        for i in range(5):
+            with open(self.config + ".bak-2026120%d-000000-000000" % (i + 1),
+                      "w", encoding="utf-8") as f:
+                f.write("{}")
+        removed = utils.prune_backups(days=365, keep=2)
+        self.assertEqual(removed, 3)
+        self.assertEqual(len(self.backups()), 2)
 
 
 class BackupNameTest(unittest.TestCase):

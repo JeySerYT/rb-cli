@@ -28,7 +28,7 @@ from rb_tui.sync import (
     auto_cleanup, auto_rollback, auto_sync, load_catalog_owned,
     load_prev_catalog, log_auto, save_catalog,
 )
-from rb_tui.utils import dim, g, prune_backups, r, set_tag, y
+from rb_tui.utils import bold, dim, g, prune_backups, r, set_tag, y
 
 
 def fail(message, code=1):
@@ -89,6 +89,9 @@ def _build_parser():
     parser.add_argument("--config-check", action="store_true", help="Проверить конфиг")
     parser.add_argument("--prune-backups", nargs="?", const=30, type=int, default=None,
                         help="Удалить бэкапы старше N дней (по умолч. 30)")
+    parser.add_argument("--settings", nargs="*", default=None, metavar="KEY=VALUE",
+                        help="Показать или изменить настройки rb-tui "
+                             "(backups_enabled, backups_keep, telemetry_endpoint …)")
     parser.add_argument("--prune-metrics", nargs="?", const=90, type=int, default=None,
                         help="Удалить историю метрик старше N дней (по умолч. 90)")
     parser.add_argument("--test-notify", action="store_true",
@@ -208,6 +211,7 @@ _ACTIONS = (
     ("update", "--update"),
     ("probe_reset", "--probe-reset"),
     ("prune_backups", "--prune-backups"),
+    ("settings", "--settings"),
     ("prune_metrics", "--prune-metrics"),
     ("test_notify", "--test-notify"),
     ("debug_log", "--debug-log"),
@@ -452,6 +456,20 @@ def main(argv=None):
     if args.debug_clear:
         removed = debug.clear()
         print(g(f"  журналы отладки очищены: файлов {removed}"))
+        return
+
+    if args.settings is not None:
+        from rb_tui import settings
+        for token in args.settings:
+            key, sep, raw = token.partition("=")
+            if not sep:
+                fail(f"  формат ключ=значение, а не {token!r}")
+            ok, msg = settings.set_value(key.strip(), raw)
+            print(g(f"  {msg}") if ok else r(f"  {msg}"))
+            if not ok:
+                return
+        print(bold("  НАСТРОЙКИ rb-tui"))
+        print("\n".join(settings.summary_lines()))
         return
 
     if args.daemon:
@@ -801,7 +819,7 @@ def main(argv=None):
         notify_new_models(new)
         notify_stable_to_dead(metrics)
         notify_anomalies(metrics)
-        auto_cleanup(days=30)
+        auto_cleanup()
         log_auto(f"sync: тест {ok_count}/{len(results)} живых")
         return
 

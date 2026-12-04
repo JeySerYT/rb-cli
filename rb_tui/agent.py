@@ -125,11 +125,12 @@ def one_cycle(base, key, cfg_models, probe=DEFAULT_PROBE, source=None, fetch=Non
 
     new = [m for m in live if m not in cfg_models]
     gone = [m for m in cfg_models if m not in live]
-    if new or gone:
-        with contextlib.redirect_stdout(io.StringIO()):
-            if not auto_sync(new, gone, live, source_meta=meta):
-                parts = ["конфиг не изменён: ошибка правки"]
-                return ", ".join(parts), None
+    # auto_sync сам решает, нужны ли правки; вызываем его всегда, иначе
+    # фоновый агент никогда не чистит бэкапы и логи на спокойном каталоге.
+    with contextlib.redirect_stdout(io.StringIO()):
+        if not auto_sync(new, gone, live, source_meta=meta):
+            parts = ["конфиг не изменён: ошибка правки"]
+            return ", ".join(parts), None
 
     parts = [f"каталог={len(live)}"]
     if new:

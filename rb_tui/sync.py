@@ -154,6 +154,7 @@ def auto_sync(new, gone, live, source_meta=None):
 
     if not new and not to_prune:
         save_missing(missing)
+        auto_cleanup()
         tail = f", пропало={len(gone)} (ждут {prune_days} дн)" if gone else ""
         log_auto(f"sync: каталог={len(live)}, новых нет{tail}")
         return True
@@ -202,9 +203,12 @@ def auto_rollback():
     return False, "нет валидных бэкапов"
 
 
-def auto_cleanup(days=30):
-    """Автоочистка бэкапов и старых логов."""
-    pruned = prune_backups(days=days)
+def auto_cleanup(days=None, keep=None):
+    """Автоочистка бэкапов: возраст и количество из настроек rb-tui."""
+    from rb_tui import settings
+    days = settings.value("backups_days") if days is None else days
+    keep = settings.value("backups_keep") if keep is None else keep
+    pruned = prune_backups(days=days, keep=keep)
     if pruned:
-        log_auto(f"cleanup: удалено {pruned} бэкапов старше {days} дней")
+        log_auto(f"cleanup: удалено {pruned} бэкапов (макс. {keep}, возраст {days} дн)")
     return pruned

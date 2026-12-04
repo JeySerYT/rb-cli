@@ -263,7 +263,7 @@ def apply_edits(adds, comment_out, deletes, note_date):
 
     bak = backup_config()
     atomic_write(utils.CONFIG, new_raw)
-    return True, bak
+    return True, bak or "бэкапы выключены"
 
 
 def append_log(lines):
@@ -280,7 +280,7 @@ def append_log(lines):
         return False, "лог ломает JSON, откат"
     bak = backup_config()
     atomic_write(utils.CONFIG, new_raw)
-    return True, bak
+    return True, bak or "бэкапы выключены"
 
 
 def diff_with_last_backup():

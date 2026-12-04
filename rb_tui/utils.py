@@ -224,32 +224,47 @@ def backup_prefix():
 
 
 def backup_config():
+    """Копия конфига перед правкой. None, если бэкапы выключены в настройках."""
+    from rb_tui import settings
+    if not settings.value("backups_enabled"):
+        return None
     bak = CONFIG + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     shutil.copy2(CONFIG, bak)
+    prune_backups(days=settings.value("backups_days"),
+                  keep=settings.value("backups_keep"))
     return bak
 
 
-def prune_backups(days=30, dry_run=False):
-    """Удалить бэкапы старше N дней."""
+def prune_backups(days=30, dry_run=False, keep=None):
+    """Удалить бэкапы старше N дней.
+
+    keep=N поверх возраста: всё, что старше N последних файлов, удаляется
+    в любом случае. Иначе фоновый агент за месяц плодит сотни копий.
+    """
     now = datetime.now().timestamp()
     cutoff = now - days * 86400
     removed = 0
     directory = os.path.dirname(CONFIG) or "."
     prefix = backup_prefix()
-    for fname in os.listdir(directory):
-        if not fname.startswith(prefix):
-            continue
+    names = sorted(f for f in os.listdir(directory) if f.startswith(prefix))
+    over_cap = set(names[:-keep]) if keep and len(names) > keep else set()
+    for fname in names:
         fpath = os.path.join(directory, fname)
-        try:
-            ftime = os.path.getmtime(fpath)
-            if ftime < cutoff:
-                if dry_run:
-                    print(f"  [dry-run] удалил бы: {fpath}")
-                else:
+        too_old = False
+        if fname not in over_cap:
+            try:
+                too_old = os.path.getmtime(fpath) < cutoff
+            except OSError:
+                continue
+        if fname in over_cap or too_old:
+            if dry_run:
+                print(f"  [dry-run] удалил бы: {fpath}")
+            else:
+                try:
                     os.remove(fpath)
-                removed += 1
-        except OSError:
-            pass
+                except OSError:
+                    continue
+            removed += 1
     return removed
 
 
