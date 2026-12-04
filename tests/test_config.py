@@ -1,13 +1,21 @@
-"""Тесты JSONC-конфига: правки только reformboss, атомарность, проверки."""
+"""Consolidated tests."""
 
+from rb_tui import config, utils
+from rb_tui import crash
+from rb_tui import paths
+from rb_tui import utils
+from unittest import mock
+import io
 import json
 import os
 import stat
+import sys
 import tempfile
 import unittest
-from unittest import mock
 
-from rb_tui import config, utils
+
+
+# === from test_config.py ===
 
 BASE = """{
   // чужой провайдер стоит первым — его трогать нельзя
@@ -148,6 +156,434 @@ class ConfigTest(unittest.TestCase):
         mode = stat.S_IMODE(os.stat(self.path).st_mode)
         # atomic_write не должен оставлять файл без прав владельца
         self.assertTrue(mode & stat.S_IRUSR)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_paths.py ===
+
+def write(path, text="{}"):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+class ConfigDirsTest(unittest.TestCase):
+    def test_windows_uses_appdata(self):
+        home = os.path.join(os.sep, "Users", "me")
+        env = {
+            "APPDATA": os.path.join(home, "AppData", "Roaming"),
+            "ProgramData": os.path.join(os.sep, "ProgramData"),
+        }
+        dirs = paths.config_dirs("win32", env=env, home=home)
+        self.assertEqual(dirs[0], os.path.join(env["APPDATA"], "opencode"))
+        self.assertIn(os.path.join(home, ".config", "opencode"), dirs)
+        self.assertEqual(dirs[-1], os.path.join(env["ProgramData"], "opencode"))
+
+    def test_macos_uses_application_support(self):
+        home = os.path.join(os.sep, "Users", "me")
+        dirs = paths.config_dirs("darwin", env={}, home=home)
+        self.assertEqual(
+            dirs[0], os.path.join(home, "Library", "Application Support", "opencode"),
+        )
+        self.assertIn(os.path.join(home, ".config", "opencode"), dirs)
+
+    def test_linux_uses_xdg(self):
+        home = os.path.join(os.sep, "home", "me")
+        env = {"XDG_CONFIG_HOME": os.path.join(home, ".config-custom")}
+        dirs = paths.config_dirs("linux", env=env, home=home)
+        self.assertEqual(dirs[0], os.path.join(env["XDG_CONFIG_HOME"], "opencode"))
+        # На Windows разделитель в путях другой — сравниваем нормализованные.
+        self.assertIn(
+            os.path.normpath(os.path.join(os.sep, "etc", "opencode")),
+            [os.path.normpath(d) for d in dirs],
+        )
+
+    def test_opencode_config_dir_wins(self):
+        home = os.path.join(os.sep, "home", "me")
+        env = {"OPENCODE_CONFIG_DIR": "~/custom-opencode"}
+        dirs = paths.config_dirs("linux", env=env, home=home)
+        self.assertEqual(dirs[0], os.path.join(home, "custom-opencode"))
+
+    def test_no_duplicates(self):
+        home = os.path.join(os.sep, "home", "me")
+        dirs = paths.config_dirs("linux", env={}, home=home)
+        self.assertEqual(len(dirs), len(set(dirs)))
+
+
+class PathDiscoverTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.home = self.tmp.name
+        self.dir = os.path.join(self.home, ".config", "opencode")
+
+    def test_nothing_found_returns_default(self):
+        found = paths.discover_config("linux", env={}, home=self.home)
+        self.assertEqual(found, os.path.join(self.dir, "opencode.json"))
+
+    def test_jsonc_preferred_over_json(self):
+        plain = os.path.join(self.dir, "opencode.json")
+        jsonc = os.path.join(self.dir, "opencode.jsonc")
+        write(plain)
+        write(jsonc)
+        self.assertEqual(
+            paths.discover_config("linux", env={}, home=self.home), jsonc,
+        )
+
+    def test_prefers_file_with_provider(self):
+        jsonc = os.path.join(self.dir, "opencode.jsonc")
+        plain = os.path.join(self.dir, "opencode.json")
+        write(jsonc, '{"theme": "dark"}')
+        write(plain, '{"providers": {"reformboss": {"models": {}}}}')
+        self.assertEqual(
+            paths.discover_config("linux", env={}, home=self.home), plain,
+        )
+
+    def test_explicit_rb_tui_config_wins(self):
+        explicit = os.path.join(self.home, "custom.json")
+        write(explicit)
+        write(os.path.join(self.dir, "opencode.json"))
+        found = paths.discover_config(
+            "linux", env={"RB_TUI_CONFIG": explicit}, home=self.home,
+        )
+        self.assertEqual(found, explicit)
+
+    def test_searched_paths_list_jsonc_and_json(self):
+        listed = paths.searched_paths("linux", env={}, home=self.home)
+        self.assertIn(os.path.join(self.dir, "opencode.jsonc"), listed)
+        self.assertIn(os.path.join(self.dir, "opencode.json"), listed)
+
+
+class CacheDirTest(unittest.TestCase):
+    def test_windows_uses_localappdata(self):
+        home = os.path.join(os.sep, "Users", "me")
+        env = {"LOCALAPPDATA": os.path.join(home, "AppData", "Local")}
+        self.assertEqual(
+            paths.cache_dir("win32", env=env, home=home),
+            os.path.join(env["LOCALAPPDATA"], "rb-tui"),
+        )
+
+    def test_linux_keeps_legacy_path(self):
+        home = os.path.join(os.sep, "home", "me")
+        self.assertEqual(
+            paths.cache_dir("linux", env={}, home=home),
+            os.path.join(home, ".config", "reformboss-tui"),
+        )
+
+    def test_macos_also_keeps_legacy_path(self):
+        home = os.path.join(os.sep, "Users", "me")
+        self.assertEqual(
+            paths.cache_dir("darwin", env={}, home=home),
+            os.path.join(home, ".config", "reformboss-tui"),
+        )
+
+
+class SetConfigPathTest(unittest.TestCase):
+    def test_updates_single_source_of_truth(self):
+        from rb_tui import utils
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "custom.json")
+            with mock.patch.object(utils, "CONFIG", "old"):
+                paths.set_config_path(target)
+                self.assertEqual(utils.CONFIG, os.path.abspath(target))
+                self.assertEqual(utils.get_config(), os.path.abspath(target))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_utils.py ===
+
+class SetupTest(unittest.TestCase):
+    def test_setup_runs_once(self):
+        with mock.patch.object(utils, "_SETUP_DONE", False), \
+                mock.patch.object(utils.console, "setup", return_value=True) as setup, \
+                mock.patch.object(utils.os, "makedirs") as makedirs:
+            utils.ensure_setup()
+            utils.ensure_setup()
+        setup.assert_called_once()
+        makedirs.assert_called_once()
+
+
+class UrlCheckTest(unittest.TestCase):
+    def test_allows_http_and_https(self):
+        self.assertEqual(utils.check_url("https://example.com/v1"),
+                         "https://example.com/v1")
+        self.assertEqual(utils.check_url("http://localhost:8000/v1"),
+                         "http://localhost:8000/v1")
+
+    def test_rejects_other_schemes(self):
+        for url in ("file:///etc/passwd", "data:text/plain,x", "ftp://host/x", ""):
+            with self.assertRaises(ValueError):
+                utils.check_url(url)
+
+    def test_update_allows_only_https(self):
+        with self.assertRaises(ValueError):
+            utils.check_url("http://example.com/x", allowed=("https",))
+
+
+class SelectionTest(unittest.TestCase):
+    def test_list_of_numbers(self):
+        self.assertEqual(utils.parse_selection("1,3", 4), [0, 2])
+
+    def test_range(self):
+        self.assertEqual(utils.parse_selection("2-4", 5), [1, 2, 3])
+
+    def test_reverse_range_is_tolerated(self):
+        self.assertEqual(utils.parse_selection("4-2", 5), [1, 2, 3])
+
+    def test_all(self):
+        self.assertEqual(utils.parse_selection("all", 3), [0, 1, 2])
+        self.assertEqual(utils.parse_selection("все", 2), [0, 1])
+
+    def test_empty_and_garbage(self):
+        self.assertEqual(utils.parse_selection("", 3), [])
+        self.assertEqual(utils.parse_selection("abc", 3), [])
+        self.assertEqual(utils.parse_selection("0,9", 3), [])
+
+    def test_no_duplicates(self):
+        self.assertEqual(utils.parse_selection("1,1,1-2", 3), [0, 1])
+
+
+class FzfFallbackTest(unittest.TestCase):
+    def test_non_interactive_without_fzf_returns_empty(self):
+        fake_stdin = mock.Mock(isatty=lambda: False)
+        with mock.patch.object(utils.shutil, "which", return_value=None), \
+                mock.patch.object(utils.sys, "stdin", fake_stdin), \
+                mock.patch.object(utils, "print"):
+            self.assertEqual(utils.fzf_multi(["a", "b"], "h", "p> "), [])
+
+    def test_numbered_pick_reads_numbers(self):
+        fake_stdin = mock.Mock(isatty=lambda: True)
+        with mock.patch.object(utils.shutil, "which", return_value=None), \
+                mock.patch.object(utils.sys, "stdin", fake_stdin), \
+                mock.patch("builtins.input", return_value="2"), \
+                mock.patch.object(utils, "print"):
+            self.assertEqual(
+                utils.fzf_multi(["alpha", "beta"], "h", "p> "), ["beta"],
+            )
+
+
+class BackupNameTest(unittest.TestCase):
+    def test_prefix_follows_config_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "opencode.jsonc")
+            with mock.patch.object(utils, "CONFIG", path):
+                self.assertEqual(utils.backup_prefix(), "opencode.jsonc.bak-")
+
+    def test_prune_sees_jsonc_backups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = os.path.join(tmp, "opencode.jsonc")
+            old = os.path.join(tmp, "opencode.jsonc.bak-20200101-000000")
+            fresh = os.path.join(tmp, "opencode.jsonc.bak-20990101-000000")
+            for path in (old, fresh):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("{}")
+            os.utime(old, (0, 0))
+            with mock.patch.object(utils, "CONFIG", config), \
+                    mock.patch.object(utils, "print"):
+                removed = utils.prune_backups(days=30)
+            self.assertEqual(removed, 1)
+            self.assertTrue(os.path.exists(fresh))
+
+
+class AtomicWriteTest(unittest.TestCase):
+    def test_retries_busy_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "file.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("old")
+            real_replace = os.replace
+            calls = []
+
+            def flaky(src, dst):
+                calls.append(dst)
+                if len(calls) < 3:
+                    raise PermissionError("busy")
+                return real_replace(src, dst)
+
+            with mock.patch.object(utils.os, "replace", flaky), \
+                    mock.patch.object(utils.time, "sleep", lambda *_: None):
+                utils.atomic_write(path, "new")
+            with open(path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "new")
+
+    def test_busy_target_eventually_raises_readable_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "file.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("old")
+            with mock.patch.object(
+                    utils.os, "replace", side_effect=PermissionError("busy")), \
+                    mock.patch.object(utils.time, "sleep", lambda *_: None):
+                with self.assertRaises(OSError) as ctx:
+                    utils.atomic_write(path, "new")
+            self.assertIn("занят", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_crash.py ===
+
+class SanitizeTest(unittest.TestCase):
+    def test_hides_api_key(self):
+        text = '{"apiKey": "sk-live-secret123"}'
+        self.assertNotIn("secret123", crash.sanitize(text))
+
+    def test_hides_bearer_token(self):
+        text = "Authorization: Bearer abcdef123456789"
+        self.assertNotIn("abcdef123456789", crash.sanitize(text))
+
+    def test_hides_sk_token_anywhere(self):
+        self.assertNotIn("sk-abcdef123456", crash.sanitize("ключ sk-abcdef123456"))
+
+    def test_hides_webhook_url(self):
+        text = "https://discord.com/api/webhooks/123/SECRET"
+        self.assertNotIn("SECRET", crash.sanitize(text))
+
+    def test_hides_slack_webhook_url(self):
+        text = "https://hooks.slack.com/services/T00000000/B00000000/SECRET"
+        self.assertNotIn("SECRET", crash.sanitize(text))
+
+    def test_diag_masks_webhook_argument(self):
+        token = "abcdef1234567890"
+        url = "https://example.com/h/" + token
+        with mock.patch.object(sys, "argv", ["rb-tui", "--webhook", url]):
+            self.assertNotIn(token, crash.diag_block())
+        with mock.patch.object(sys, "argv", ["rb-tui", "--webhook=" + url]):
+            self.assertNotIn(token, crash.diag_block())
+
+    def test_replaces_home_directory(self):
+        home = os.path.expanduser("~")
+        if home == "/":
+            self.skipTest("домашний каталог — корень")
+        self.assertTrue(crash.sanitize(home + "/project").startswith("~"))
+
+    def test_strips_ansi(self):
+        self.assertEqual(crash.sanitize("\x1b[31mred\x1b[0m"), "red")
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(crash, "CACHE", self.tmp.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_write_report_keeps_three(self):
+        names = []
+        for index in range(5):
+            with mock.patch.object(
+                    crash, "report_path",
+                    lambda i=index: os.path.join(self.tmp.name, f"crash-{i}.log")):
+                names.append(crash.write_report(f"body {index}"))
+        left = sorted(n for n in os.listdir(self.tmp.name) if n.startswith("crash-"))
+        self.assertEqual(len(left), crash.KEEP_REPORTS)
+        self.assertIn("crash-4.log", left)
+
+    def test_last_report_is_newest(self):
+        for name in ("crash-1.log", "crash-9.log", "crash-5.log"):
+            with open(os.path.join(self.tmp.name, name), "w", encoding="utf-8") as f:
+                f.write("x")
+        self.assertTrue(crash.last_report().endswith("crash-9.log"))
+
+    def test_last_report_when_empty(self):
+        self.assertIsNone(crash.last_report())
+
+    def test_format_body_has_template_sections(self):
+        body = crash.format_body(ValueError, ValueError("boom"))
+        for heading in ("### Что случилось", "### Как повторить",
+                        "### Ожидалось", "### Диагностика"):
+            self.assertIn(heading, body)
+        self.assertIn("ValueError: boom", body)
+
+    def test_title_mentions_os_and_error(self):
+        title = crash.issue_title(ValueError, ValueError("boom"))
+        self.assertIn("ValueError", title)
+        self.assertIn("boom", title)
+
+    def test_build_url_prefills_template(self):
+        url = crash.build_url("Заголовок", "тело")
+        self.assertTrue(url.startswith("https://github.com/"))
+        self.assertIn("/issues/new?", url)
+        self.assertIn("template=bug_report.md", url)
+        self.assertIn("title=", url)
+        self.assertIn("body=", url)
+
+    def test_build_url_fits_github_limit(self):
+        url = crash.build_url("t", "я" * 20000)
+        self.assertLessEqual(len(url), crash.MAX_URL)
+
+    def test_diag_has_version_and_os(self):
+        text = crash.diagnostics_text()
+        self.assertIn("версия:", text)
+        self.assertIn("ОС:", text)
+
+
+class HandleTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(crash, "CACHE", self.tmp.name)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_non_tty_prints_link_without_prompt(self):
+        err = io.StringIO()
+        with mock.patch.object(crash, "_can_prompt", return_value=False), \
+                mock.patch.object(sys, "stderr", err):
+            url = crash.handle(ValueError, ValueError("boom"))
+        self.assertIn("отчёт:", err.getvalue())
+        self.assertIn(url, err.getvalue())
+
+    def test_prompt_opens_browser(self):
+        err = io.StringIO()
+        with mock.patch.object(crash, "_can_prompt", return_value=True), \
+                mock.patch.object(crash, "open_issue", return_value=True) as opened, \
+                mock.patch("builtins.input", return_value=""), \
+                mock.patch.object(sys, "stdout", io.StringIO()), \
+                mock.patch.object(sys, "stderr", err):
+            crash.handle(ValueError, ValueError("boom"))
+        opened.assert_called_once()
+
+    def test_send_report_uses_saved_file(self):
+        path = os.path.join(self.tmp.name, "crash-1.log")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("### Что случилось\n\n`ValueError: boom`\n")
+        with mock.patch.object(crash, "open_issue", return_value=True) as opened:
+            url = crash.send_report(path)
+        opened.assert_called_once_with(url)
+        self.assertIn("ValueError", url.replace("%20", " ").replace("%3A", ":"))
+
+    def test_send_report_without_files_raises(self):
+        with self.assertRaises(FileNotFoundError):
+            crash.send_report()
+
+
+class HookTest(unittest.TestCase):
+    def tearDown(self):
+        crash._installed = False
+
+    def test_system_exit_and_keyboard_interrupt_are_ignored(self):
+        crash._installed = False
+        original = sys.excepthook
+        self.addCleanup(setattr, sys, "excepthook", original)
+        crash.install()
+        hook = sys.excepthook
+        with mock.patch.object(crash, "handle") as handle, \
+                mock.patch.object(sys, "stderr", io.StringIO()):
+            for exc_type in (SystemExit, KeyboardInterrupt):
+                exc = exc_type()
+                hook(exc_type, exc, None)
+        handle.assert_not_called()
 
 
 if __name__ == "__main__":

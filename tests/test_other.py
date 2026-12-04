@@ -1,19 +1,153 @@
-"""Тесты самообновления: версии, имена файлов, sha256, распаковка."""
+"""Consolidated tests."""
 
+from rb_tui import api
+from rb_tui import cli, commands
+from rb_tui import commands
+from rb_tui import debug
+from rb_tui import textfit
+from rb_tui import update
+from rb_tui.probe import ProbeThrottled
+from scripts import release_notes
+from unittest import mock
 import hashlib
 import io
 import json
 import os
+import rb_tui
 import tarfile
 import tempfile
 import time
 import unittest
 import urllib.error
 import zipfile
-from unittest import mock
 
-from rb_tui import update
 
+
+# === from test_textfit.py ===
+
+class TextFitTest(unittest.TestCase):
+    def test_plain_width(self):
+        self.assertEqual(textfit.visible_width("abc"), 3)
+
+    def test_ansi_is_invisible(self):
+        self.assertEqual(textfit.visible_width("\x1b[31mabc\x1b[0m"), 3)
+
+    def test_wide_chars_take_two_columns(self):
+        self.assertEqual(textfit.visible_width("模型"), 4)
+
+    def test_truncate_plain(self):
+        self.assertEqual(textfit.truncate("abcdef", 4), "abc…")
+
+    def test_truncate_keeps_short_text(self):
+        self.assertEqual(textfit.truncate("abc", 10), "abc")
+
+    def test_truncate_skips_ansi(self):
+        text = textfit.truncate("\x1b[31mabcdef\x1b[0m", 4)
+        self.assertIn("…", text)
+        self.assertEqual(textfit.visible_width(text), 4)
+
+    def test_pad(self):
+        self.assertEqual(textfit.visible_width(textfit.pad("ab", 5)), 5)
+        self.assertEqual(textfit.pad("abcdef", 3), "abcdef")
+
+    def test_python_fallback_matches_public_api(self):
+        # Даже если Rust-модуль собран, резервная реализация должна работать.
+        self.assertEqual(textfit._python_width("\x1b[1mab\x1b[0m"), 2)
+        self.assertEqual(textfit._python_truncate("abcdef", 4), "abc…")
+        self.assertEqual(textfit._python_pad("a", 3), "a  ")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_debug.py ===
+
+class DebugLogTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = self.tmp.name
+        self.patches = [
+            mock.patch.object(debug, "DEBUG_DIR", os.path.join(self.root, "debug")),
+            mock.patch.object(debug, "ERROR_LOG",
+                              os.path.join(self.root, "debug", "errors.jsonl")),
+            mock.patch.object(debug, "EVENT_LOG",
+                              os.path.join(self.root, "debug", "events.jsonl")),
+            mock.patch.object(debug, "TRACE_DIR",
+                              os.path.join(self.root, "debug", "tracebacks")),
+            mock.patch.dict(os.environ, {"RB_TUI_DEBUG": "1"}),
+        ]
+        for patcher in self.patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def read(self, path):
+        with open(path, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_event_is_written(self):
+        debug.event("agent", "цикл", models=2)
+        items = self.read(debug.EVENT_LOG)
+        self.assertEqual(items[0]["area"], "agent")
+        self.assertEqual(items[0]["message"], "цикл")
+        self.assertEqual(items[0]["models"], "2")
+
+    def test_error_writes_traceback_file(self):
+        try:
+            raise ValueError("boom")
+        except ValueError as exc:
+            payload = debug.error("probe", "упало", exc=exc)
+        self.assertIn("trace_file", payload)
+        self.assertTrue(os.path.isfile(payload["trace_file"]))
+        with open(payload["trace_file"], encoding="utf-8") as f:
+            self.assertIn("ValueError: boom", f.read())
+
+    def test_secrets_are_redacted(self):
+        debug.error("http", "api_key=sk-secret123456 bearer abcdefghijklmnop")
+        text = json.dumps(self.read(debug.ERROR_LOG)[0], ensure_ascii=False)
+        self.assertNotIn("sk-secret123456", text)
+        self.assertNotIn("abcdefghijklmnop", text)
+
+    def test_tail_returns_lines(self):
+        debug.event("agent", "первое")
+        debug.error("probe", "второе")
+        lines = debug.tail(5)
+        self.assertTrue(any("первое" in line for line in lines))
+        self.assertTrue(any("второе" in line for line in lines))
+
+    def test_clean_strips_ansi(self):
+        self.assertEqual(debug.clean("\x1b[31mошибка\x1b[0m"), "ошибка")
+
+    def test_clear_removes_files(self):
+        debug.event("agent", "цикл")
+        self.assertTrue(os.path.isfile(debug.EVENT_LOG))
+        removed = debug.clear()
+        self.assertGreaterEqual(removed, 1)
+        self.assertFalse(os.path.isfile(debug.EVENT_LOG))
+
+
+class DebugEnabledTest(unittest.TestCase):
+    def test_disabled_in_unittest(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("RB_TUI_DEBUG", None)
+            os.environ.pop("RB_TUI_NO_DEBUG", None)
+            self.assertFalse(debug._enabled())
+
+    def test_forced_on(self):
+        with mock.patch.dict(os.environ, {"RB_TUI_DEBUG": "1"}):
+            self.assertTrue(debug._enabled())
+
+    def test_forced_off(self):
+        with mock.patch.dict(os.environ, {"RB_TUI_NO_DEBUG": "1"}):
+            self.assertFalse(debug._enabled())
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_update.py ===
 
 class VersionTest(unittest.TestCase):
     def test_parse_plain_and_v_prefix(self):
@@ -104,7 +238,7 @@ class Sha256Test(unittest.TestCase):
                 update.verify_sha256(self.path, text, "file.bin")
 
 
-class ExtractTest(unittest.TestCase):
+class UpdateExtractTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -423,3 +557,141 @@ class NotifyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# === from test_release_notes.py ===
+
+TEXT = """# Changelog
+
+## 0.5.0-beta.2 (2026-11-22)
+
+Новое.
+
+- Пункт A
+- Пункт B
+
+## 0.5.0-beta.1 (2026-11-22)
+
+Старое.
+
+- Пункт C
+"""
+
+
+class ReleaseNotesExtractTest(unittest.TestCase):
+    def test_finds_section_by_tag(self):
+        section = release_notes.extract(TEXT, "v0.5.0-beta.2")
+        self.assertIn("Пункт A", section)
+        self.assertNotIn("Пункт C", section)
+
+    def test_accepts_version_without_v(self):
+        section = release_notes.extract(TEXT, "0.5.0-beta.1")
+        self.assertIn("Пункт C", section)
+        self.assertNotIn("Пункт A", section)
+
+    def test_missing_section_is_empty(self):
+        self.assertEqual(release_notes.extract(TEXT, "v9.9.9"), "")
+
+    def test_does_not_match_prefix(self):
+        self.assertEqual(release_notes.extract(TEXT, "v0.5.0-beta"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_init.py ===
+
+class CaBundleTest(unittest.TestCase):
+    def setUp(self):
+        self.env = mock.patch.dict(os.environ, {}, clear=False)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        os.environ.pop("SSL_CERT_FILE", None)
+
+    def _paths(self, cafile):
+        return mock.Mock(cafile=cafile, capath=None, openssl_cafile_env=None,
+                         openssl_cafile=None, openssl_capath_env=None,
+                         openssl_capath=None)
+
+    def test_keeps_explicit_override(self):
+        os.environ["SSL_CERT_FILE"] = "/custom/ca.pem"
+        with mock.patch("ssl.get_default_verify_paths") as paths:
+            rb_tui._ensure_ca_bundle()
+        paths.assert_not_called()
+        self.assertEqual(os.environ["SSL_CERT_FILE"], "/custom/ca.pem")
+
+    def test_keeps_working_default(self):
+        with mock.patch("ssl.get_default_verify_paths",
+                        return_value=self._paths("/etc/ssl/cert.pem")), \
+                mock.patch.object(rb_tui.os.path, "isfile", return_value=True):
+            rb_tui._ensure_ca_bundle()
+        self.assertNotIn("SSL_CERT_FILE", os.environ)
+
+    def test_falls_back_to_existing_system_bundle(self):
+        with mock.patch("ssl.get_default_verify_paths",
+                        return_value=self._paths("/usr/lib/ssl/cert.pem")), \
+                mock.patch.object(
+                    rb_tui.os.path, "isfile",
+                    side_effect=lambda p: p == "/etc/pki/tls/certs/ca-bundle.crt"):
+            rb_tui._ensure_ca_bundle()
+        self.assertEqual(os.environ["SSL_CERT_FILE"],
+                         "/etc/pki/tls/certs/ca-bundle.crt")
+
+    def test_leaves_env_alone_when_nothing_found(self):
+        with mock.patch("ssl.get_default_verify_paths",
+                        return_value=self._paths("/missing")), \
+                mock.patch.object(rb_tui.os.path, "isfile", return_value=False):
+            rb_tui._ensure_ca_bundle()
+        self.assertNotIn("SSL_CERT_FILE", os.environ)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+# === from test_api.py ===
+
+class HttpJsonTest(unittest.TestCase):
+    def test_rejects_file_scheme(self):
+        with self.assertRaises(ValueError):
+            api.http_json("file:///etc/passwd", "key")
+
+
+class FetchCatalogTest(unittest.TestCase):
+    def test_ignores_malformed_entries(self):
+        from unittest import mock
+        payload = {"data": [
+            {"id": "a", "owned_by": "x"},
+            {"name": "no id"},
+            None,
+            {"id": ""},
+            {"id": "b"},
+        ]}
+        with mock.patch.object(api, "http_json", return_value=payload):
+            models, owned, err = api.fetch_catalog("https://x/v1", "k")
+        self.assertEqual(models, ["a", "b"])
+        self.assertEqual(owned, {"a": "x", "b": "unknown"})
+        self.assertIsNone(err)
+
+
+# === from test_commands.py ===
+
+class ProbeBudgetTest(unittest.TestCase):
+    def test_success_commits_budget(self):
+        handler = mock.Mock()
+        with mock.patch.object(commands, "reserve_probes", return_value=True), \
+                mock.patch.object(cli.guard, "commit") as commit:
+            cli._run_probe_command(3, ["m"], handler, "a", "b")
+        handler.assert_called_once_with("a", "b")
+        commit.assert_called_once_with(3, ["m"])
+
+    def test_throttle_does_not_commit(self):
+        def handler(*_args):
+            raise ProbeThrottled("catalog_probe_detected")
+
+        with mock.patch.object(commands, "reserve_probes", return_value=True), \
+                mock.patch.object(commands, "handle_throttle"), \
+                mock.patch.object(cli.guard, "commit") as commit:
+            cli._run_probe_command(3, ["m"], handler, "a")
+        commit.assert_not_called()
