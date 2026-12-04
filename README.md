@@ -2,8 +2,8 @@
   <img src="assets/banner.svg" alt="rb-tui: сверка конфига, замеры TTFT/TPS и локальный дашборд для каталога моделей ReformBoss" width="100%">
 </p>
 
-[![tests](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml/badge.svg)](https://github.com/JeySerYT/rb-tui/actions/workflows/tests.yml)
-[![release](https://img.shields.io/github/v/release/JeySerYT/rb-tui?include_prereleases&label=release)](https://github.com/JeySerYT/rb-tui/releases)
+[![tests](https://github.com/JeySerYT/rb-cli/actions/workflows/tests.yml/badge.svg)](https://github.com/JeySerYT/rb-cli/actions/workflows/tests.yml)
+[![release](https://img.shields.io/github/v/release/JeySerYT/rb-cli?include_prereleases&label=release)](https://github.com/JeySerYT/rb-cli/releases)
 
 CLI и локальный дашборд для каталога моделей ReformBoss: сверка конфига,
 замеры TTFT/TPS, алерты и экспорт в OpenCode, Claude Code и Codex.
@@ -21,16 +21,16 @@ CLI и локальный дашборд для каталога моделей 
 **Linux и macOS:**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-tui/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-cli/main/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://raw.githubusercontent.com/JeySerYT/rb-tui/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/JeySerYT/rb-cli/main/install.ps1 | iex
 ```
 
-Архивы под все платформы – на странице [Releases](https://github.com/JeySerYT/rb-tui/releases).
+Архивы под все платформы – на странице [Releases](https://github.com/JeySerYT/rb-cli/releases).
 
 ## Быстрый старт
 

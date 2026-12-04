@@ -1,7 +1,7 @@
 #!/bin/sh
 # Удаление rb-tui из GitHub Releases.
 #
-#   curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-tui/main/uninstall.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/JeySerYT/rb-cli/main/uninstall.sh | sh
 #
 # Переменные:
 #   RB_TUI_INSTALL_DIR   где лежит бинарник (по умолч. ~/.local/bin)

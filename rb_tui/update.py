@@ -17,7 +17,7 @@ import zipfile
 from rb_tui import __version__, debug
 from rb_tui.utils import check_url
 
-DEFAULT_REPO = "JeySerYT/rb-tui"
+DEFAULT_REPO = "JeySerYT/rb-cli"
 USER_AGENT = f"rb-tui/{__version__}"
 TIMEOUT = 60
 DEFAULT_CHECK_TTL = 3600
