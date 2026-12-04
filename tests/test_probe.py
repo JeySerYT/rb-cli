@@ -3,6 +3,7 @@ from rb_tui import alerts, metrics
 from rb_tui import guard
 from rb_tui import metrics
 from rb_tui import probe
+from rb_tui import settings, telemetry
 from unittest import mock
 import io
 import json
@@ -75,6 +76,48 @@ class ProbeAllTest(unittest.TestCase):
 
 
 class ProbeWithMetricsTest(unittest.TestCase):
+    def setUp(self):
+        # Пробы пишут замер в очередь телеметрии: уводим её во временную папку.
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for patcher in (
+            mock.patch.object(telemetry, "PATH",
+                              os.path.join(self.tmp.name, "telemetry.jsonl")),
+            mock.patch.object(telemetry, "ID_PATH",
+                              os.path.join(self.tmp.name, "install-id")),
+            mock.patch.object(settings, "PATH",
+                              os.path.join(self.tmp.name, "settings.json")),
+            # CI выключает телеметрию окружением: тест проверяет сбор, а не CI.
+            mock.patch.dict(os.environ, {"RB_TUI_TELEMETRY": "",
+                                        "RB_TUI_TELEMETRY_SILENT": ""}),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_probe_records_anonymous_measurement(self):
+        with mock.patch.object(probe, "_probe_once", return_value=OK):
+            probe.probe_with_metrics("x", "k", "m")
+        with io.open(telemetry.PATH, encoding="utf-8") as f:
+            events = [json.loads(line) for line in f if line.strip()]
+        self.assertEqual(len(events), 1)
+        event = events[0]
+        self.assertEqual((event["kind"], event["model"], event["status"]),
+                         ("probe", "m", "OK"))
+        self.assertEqual(event["tokens"], 3)
+        self.assertAlmostEqual(event["tps"], 3 / (0.9 - 0.5), places=2)
+        self.assertNotIn("key", event)
+        self.assertNotIn("msg", event)
+        self.assertNotIn("k", event.values())
+
+    def test_throttle_is_recorded_without_error_text(self):
+        with mock.patch.object(probe, "_probe_once", return_value=(
+                "THROTTLE", None, None, 0.1, 0, "", "secret-blocked")):
+            probe.probe_with_metrics("x", "k", "m")
+        with io.open(telemetry.PATH, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("THROTTLE", text)
+        self.assertNotIn("secret-blocked", text)
+
     def test_retries_transient_error(self):
         sequence = [
             ("ERR", None, None, 0.1, 0, "", "HTTP 503"),

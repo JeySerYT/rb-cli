@@ -75,6 +75,28 @@ rb-tui config tag deepseek-v4 work          # tag a model for filtering
 rb-tui config agents                        # where we can write configs
 ```
 
+## Telemetry
+
+Nothing leaves the machine by default: the receiver URL is empty. Locally rb-tui
+keeps a queue in `CACHE/telemetry.jsonl` - version, OS, Python, the command or
+model name and the measured numbers (TTFT, TPS, elapsed time, tokens). No keys,
+no gateway URLs, no file paths, no request text.
+
+```bash
+rb-tui config telemetry-dump                     # what is queued and where it goes
+rb-tui config settings telemetry_enabled=false   # turn it off completely
+rb-tui --no-telemetry stats top 5                # skip collection for one run
+RB_TUI_TELEMETRY=0 rb-tui sync                   # same via the environment (CI)
+rb-tui config settings telemetry_endpoint=https://your-receiver/v1
+rb-tui config telemetry-send                     # send the queue by hand
+```
+
+Sending is background and opt-in: `telemetry_endpoint` receives a POST of
+`{"install": "<installation hash>", "events": [...]}`. A receiver for your own
+GitHub repository lives in `.github/workflows/telemetry.yml` and
+`tools/telemetry_receiver.py`; it appends events to a Gist. Inspect events
+before anything is sent with `rb-tui config telemetry-dump`.
+
 ## Notifications
 
 ```bash

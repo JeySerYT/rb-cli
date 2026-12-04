@@ -65,13 +65,28 @@ def probe_with_metrics(base, key, model, retries=1):
     for attempt in range(retries + 1):
         status, ttft, tts, tot, tokens, fp, msg = _probe_once(base, key, model)
         if status in ("OK", "THROTTLE"):
+            _telemetry_probe(model, status, ttft, tot, tokens)
             return status, ttft, tts, tot, tokens, fp, msg
         low = msg.lower()
         retryable = status == "ERR" and any(w in low for w in retry_words)
         if retryable and attempt < retries:
             time.sleep(2.0 * (attempt + 1))
             continue
+        _telemetry_probe(model, status, ttft, tot, tokens)
         return status, ttft, tts, tot, tokens, fp, msg
+
+
+def _telemetry_probe(model, status, ttft, total, tokens):
+    """Замер в анонимную очередь, если телеметрия включена.
+
+    msg ошибки API сюда не попадает: только имя модели, статус и числа.
+    """
+    from rb_tui import telemetry
+
+    telemetry.record("probe", model=model, status=status, ttft=ttft,
+                     tps=effective_tps({"total": total, "tokens": tokens,
+                                        "ttft": ttft}),
+                     total=total, tokens=tokens)
 
 
 def probe_all(base, key, models, delay=None, budget=None, progress=False):

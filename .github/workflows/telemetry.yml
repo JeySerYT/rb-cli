@@ -1,0 +1,50 @@
+name: telemetry
+
+# Приёмник телеметрии: события из rb-tui складываются в Gist.
+#
+# Анонимный клиент не может писать в GitHub без токена, поэтому rb-tui шлёт
+# POST на relay (свой сервер или воркер), а relay уже вызывает
+# repository_dispatch со своим PAT:
+#
+#   curl -X POST -H "Authorization: Bearer $PAT" \
+#     https://api.github.com/repos/OWNER/rb-cli/dispatches \
+#     -d '{"event_type":"telemetry","client_payload":{"install":"...","events":[...]}}'
+#
+# Нужны секреты TELEMETRY_GIST_ID и TELEMETRY_GIST_TOKEN (PAT с правом gist).
+# Без них джоба падает с понятным сообщением и ничего не пишет.
+
+on:
+  repository_dispatch:
+    types: [telemetry]
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: 'JSON пакет {"install": "<hex>", "events": [...]}'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telemetry-gist
+  cancel-in-progress: false
+
+jobs:
+  store:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: store events
+        env:
+          GIST_ID: ${{ secrets.TELEMETRY_GIST_ID }}
+          GIST_TOKEN: ${{ secrets.TELEMETRY_GIST_TOKEN }}
+          # JSON передаём через окружение, а не через shell: иначе кавычки
+          # и переводы строк из пакета стали бы частью команды.
+          TELEMETRY_PAYLOAD: >-
+            ${{ github.event_name == 'workflow_dispatch' && inputs.payload
+                || toJSON(github.event.client_payload) }}
+        run: python tools/telemetry_receiver.py
