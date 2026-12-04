@@ -27,8 +27,9 @@ def _quarantine(path):
         if os.path.exists(path):
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             os.replace(path, path + ".corrupt-" + stamp)
-    except OSError:
-        pass
+    except OSError as e:
+        from rb_tui import debug
+        debug.warn("metrics", "не удалось отложить битый файл метрик", error=str(e))
 
 
 def load_metrics():
@@ -109,8 +110,9 @@ def load_history(model_id=None, limit=None):
                 if model_id is not None and item.get("model") != model_id:
                     continue
                 entries.append(item)
-    except OSError:
-        pass
+    except OSError as e:
+        from rb_tui import debug
+        debug.warn("metrics", "не удалось прочитать полную историю метрик", error=str(e))
 
     if not entries:
         data = load_metrics()

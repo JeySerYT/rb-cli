@@ -149,8 +149,8 @@ def auto_sync(new, gone, live, source_meta=None):
             try:
                 if int(item.get("count", 0)) >= max(1, int(legacy_runs)):
                     to_prune.append(mid)
-            except ValueError:
-                pass
+            except ValueError as e:
+                debug.warn("sync", "нечитаемый счётчик запусков модели", model=mid, error=str(e))
 
     if not new and not to_prune:
         save_missing(missing)

@@ -405,8 +405,9 @@ def config_check():
                     f"(мог устареть): {', '.join(absent[:5])}"
                     + (" …" if len(absent) > 5 else "")
                 )
-    except Exception:
-        pass
+    except Exception as e:
+        from rb_tui import debug
+        debug.warn("config", "сверка с последним каталогом не удалась", error=str(e))
 
     if not issues:
         issues.append("✅ Конфиг в порядке")
