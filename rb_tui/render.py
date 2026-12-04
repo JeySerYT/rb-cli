@@ -1,5 +1,3 @@
-"""Вывод в терминал: таблицы, топ, статистика, отчёты."""
-
 from datetime import datetime
 
 from rb_tui import console, textfit
@@ -27,9 +25,7 @@ def _age_text(seconds):
 def render_report(cfg_models, live, new, gone, key_ok, base, prev_date,
                   appeared, disappeared, source_meta=None):
     print()
-    print(dim("╭" + "─" * 54 + "╮"))
     print(dim("│") + bold("  REFORMBOSS · сверка каталога и конфига") + " " * 13 + dim("│"))
-    print(dim("╰" + "─" * 54 + "╯"))
     print(f"  {dim('каталог:')} {len(live):>3} моделей   {dim('конфиг:')} {len(cfg_models):>3} моделей")
     if key_ok:
         key_text = "ok"
@@ -167,13 +163,11 @@ def render_compact(cfg_models, live, new, gone, metrics, version,
     if prev_date and (appeared or disappeared):
         when = f" {dim('с ' + prev_date)}"
     print("  " + dim(" · ").join(delta) + when)
-    print(dim("  " + "─" * (width - 2)))
 
 
 def render_menu(items, width=None):
     """Компактное меню: одна строка на группу, с переносом по ширине."""
     width = width or console.terminal_width()
-    print(dim("  " + "─" * (width - 2)))
     line = "  "
     plain = 2
     prev_group = None
@@ -190,7 +184,6 @@ def render_menu(items, width=None):
         plain += len(sep) + chunk_w
         prev_group = group
     print(line)
-    print(dim("  " + "─" * (width - 2)))
     print(dim("  клавиша + Enter · q - выход"))
 
 
@@ -307,7 +300,6 @@ def print_top(metrics=None, n=10, sort_by="ttft"):
 
     print(bold(f"  {titles.get(sort_by, 'ТОП')} ({len(top)})"))
     print(f"  {'#':<3} {'Модель':<34} {'TTFT':<8} {'TPS':<7} {'Статус':<9} {'Success':<8}")
-    print(dim("  " + "─" * 76))
     for i, (_, avg_t, avg_p, rate, st, mid) in enumerate(top, 1):
         ttft_s = f"{avg_t:.3f}s" if avg_t is not None else "-"
         tps_s = f"{avg_p:.1f}" if avg_p is not None else "-"
@@ -498,7 +490,6 @@ def print_lifetime(metrics=None):
 
     print(bold(f"  ВРЕМЯ ЖИЗНИ МОДЕЛЕЙ"))
     print(f"  {'Модель':<34} {'Появилась':<18} {'Проверок':<9} {'Успешно':<8}")
-    print(dim("  " + "─" * 74))
     for mid, info in sorted(lf.items(), key=lambda x: x[1]["first_seen"]):
         print(f"  {mid:<34} {info['first_seen']:<18} {info['checks']:<9} {g(str(info['successful'])) if info['successful'] == info['checks'] else y(str(info['successful'])) + '/' + str(info['checks']):<8}")
     print()
@@ -583,7 +574,6 @@ def print_compare_results(results, model_a, model_b):
     print(bold(f"  СРАВНЕНИЕ: {model_a} vs {model_b}"))
     print(f"  {'Промпт':<8} {'TTFT A':<9} {'TTFT B':<9} {'TPS A':<8} {'TPS B':<8} "
           f"{'Токены A':<9} {'Токены B':<9}")
-    print(dim("  " + "─" * 72))
     for row in results:
         def fmt(key, suffix=""):
             v = row.get(key)

@@ -1,5 +1,3 @@
-"""Уведомления: desktop, webhook, алерты."""
-
 import json
 import os
 import platform

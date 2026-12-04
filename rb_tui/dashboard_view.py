@@ -1,5 +1,3 @@
-"""Сборка данных для дашборда: без HTML, без сети, легко тестируется."""
-
 from datetime import datetime
 
 from rb_tui.metrics import full_stats, health_score

@@ -1,5 +1,3 @@
-"""Consolidated tests."""
-
 from datetime import datetime
 from rb_tui import alerts, metrics
 from rb_tui import guard
@@ -13,9 +11,6 @@ import tempfile
 import unittest
 import urllib.error
 
-
-
-# === from test_probe.py ===
 
 OK = ("OK", 0.5, 0.6, 0.9, 3, "", "")
 
@@ -226,8 +221,6 @@ class ReadStreamTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_metrics.py ===
 
 def ok_entry():
     return {"ts": "2026-01-01 00:00", "status": "OK", "ttft": 1.0,
@@ -454,8 +447,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_guard.py ===
-
 class GuardTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -562,8 +553,6 @@ class GuardTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_alerts.py ===
 
 def ok_entry(**kw):
     base = {"ts": "2026-01-01 00:00", "status": "OK", "ttft": 1.0,

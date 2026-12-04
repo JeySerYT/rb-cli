@@ -1,5 +1,3 @@
-"""CLI-диспетчер: разбор аргументов и маршрутизация команд."""
-
 import argparse
 import json
 import os
@@ -465,7 +463,6 @@ def main(argv=None):
 
     commands.notify_update_available()
 
-    # ── быстрые команды без конфига ──
     if args.probe_reset:
         guard.clear_cooldown()
         print(g("  пауза проб снята"))
@@ -517,7 +514,6 @@ def main(argv=None):
             print(f"  {name:<10} {agents.label(name)}")
         return
 
-    # ── настройка и диагностика: конфиг OpenCode не обязателен ──
     if args.setup:
         from rb_tui import setup as setup_mod
         settings, _cfg_models = _optional_config()
@@ -550,7 +546,6 @@ def main(argv=None):
             sys.exit(code)
         return
 
-    # ── офлайн-экспорт каталога: конфиг OpenCode не обязателен ──
     if args.catalog_json is not None or args.export_agent:
         settings, _cfg_models = _optional_config()
         base, key = _base_and_key(settings)
@@ -605,7 +600,6 @@ def main(argv=None):
                   "или переменной RB_TUI_CONFIG"))
         fail("  без конфига OpenCode работать не с чем")
 
-    # ── загрузка конфига ──
     try:
         raw, settings, cfg_models = load_config()
     except Exception as e:
@@ -621,7 +615,6 @@ def main(argv=None):
 
     base, key = _base_and_key(settings)
 
-    # ── команды, которым не нужен каталог ──
     if args.diff:
         print(diff_with_last_backup())
         return
@@ -739,7 +732,6 @@ def main(argv=None):
         )
         return
 
-    # ── каталог ──
     live, owned, err, source_meta, details = catalog.fetch(
         args.source, base, key, args.ide_cache,
     )
@@ -757,7 +749,6 @@ def main(argv=None):
         disappeared = [m for m in prev if m not in live]
     save_catalog(live, owned)
 
-    # ── --probe-model ──
     if args.probe_model:
         _require_key(key)
         mid = args.probe_model
@@ -787,7 +778,6 @@ def main(argv=None):
         print(f"  {mid}: {status}  ttft={ttft}{tts_s}  total={total}  tokens={tokens}")
         return
 
-    # ── --sync ──
     if args.sync:
         _require_key(key)
         if not auto_sync(new, gone, live, source_meta=source_meta):
@@ -815,7 +805,6 @@ def main(argv=None):
         log_auto(f"sync: тест {ok_count}/{len(results)} живых")
         return
 
-    # ── --report / --test / неинтерактивный запуск ──
     if args.report or args.test or not utils.INTERACTIVE:
         render_report(cfg_models, live, new, gone, bool(key), base,
                       prev_date, appeared, disappeared, source_meta=source_meta)

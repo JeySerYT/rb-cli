@@ -1,5 +1,3 @@
-"""Consolidated tests."""
-
 from contextlib import redirect_stdout
 from rb_tui import agent
 from rb_tui import cli, utils
@@ -16,9 +14,6 @@ import sys
 import tempfile
 import unittest
 
-
-
-# === from test_cli.py ===
 
 def write_catalog(path):
     payload = {
@@ -186,8 +181,6 @@ class ExportCommandTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_setup.py ===
 
 DETAILS = [
     {"id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro", "provider": "iishko",
@@ -505,8 +498,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_uninstall.py ===
-
 class CacheTargetsTest(unittest.TestCase):
     def test_skips_bin_and_temp(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -631,8 +622,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_schedule.py ===
-
 class AgentCommandTest(unittest.TestCase):
     def test_frozen_build_uses_its_own_binary(self):
         with mock.patch.object(schedule.sys, "frozen", True, create=True), \
@@ -746,8 +735,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_agent.py ===
-
 class OneCycleTest(unittest.TestCase):
     def setUp(self):
         self.fetch = mock.Mock(return_value=(
@@ -839,8 +826,6 @@ class ProbeSummaryTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_version.py ===
 
 class PrettyVersionTest(unittest.TestCase):
     def test_pep440_to_readable(self):

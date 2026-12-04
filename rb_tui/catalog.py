@@ -1,9 +1,3 @@
-"""Единая точка получения каталога: API или локальный кеш ИИШКО IDE.
-
-`auto` сначала пробует IDE-кеш (без сети и без ключа), а если его нет -
-падает обратно на `GET /v1/models`. Явный `ide` не ходит в сеть вообще.
-"""
-
 from rb_tui import debug, ide
 from rb_tui.api import fetch_catalog
 

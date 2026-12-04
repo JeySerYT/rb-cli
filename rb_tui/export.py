@@ -1,5 +1,3 @@
-"""Экспорт метрик: JSON, HTML, CSV."""
-
 import csv
 import io
 import json

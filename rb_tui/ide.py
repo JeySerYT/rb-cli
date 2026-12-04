@@ -1,15 +1,3 @@
-"""Каталог моделей из локального кеша ИИШКО IDE.
-
-IDE (`iishko-ide`) хранит последний удачный список моделей шлюза в
-`models-cache.json` под `<IISHKO_HOME>/<userdata|dev>/iishko/`. Файл
-read-only: здесь нет ни ключей, ни device-токена, только каталог, поэтому
-его можно разбирать без сети и без API-ключа.
-
-Формат кеша: `{ "<cache-key>": { "fetchedAt": ms, "models": [Model...] } }`.
-Дополнительно принимаем выгрузку обычного `GET /v1/models` (`{"data": [...]}`),
-чтобы `--ide-cache` можно было указать на сохранённый JSON.
-"""
-
 import json
 import os
 import time

@@ -1,14 +1,3 @@
-"""Автозапуск фонового агента: Windows, Linux и macOS.
-
-Агент (`rb-tui --daemon`) сам сверяет каталог и раз в `--every` секунд
-проверяет одну модель. Здесь только регистрация его в системе:
-
-- Windows - скрытый запуск через `wscript` из `HKCU\\...\\Run`, без прав
-  администратора и без окна консоли;
-- Linux - systemd user service, fallback на cron `@reboot`;
-- macOS - launchd-агент с `KeepAlive`.
-"""
-
 import os
 import shlex
 import shutil
@@ -49,8 +38,6 @@ def agent_command(every=DEFAULT_EVERY, probe=DEFAULT_PROBE):
         return [sys.executable, *args]
     return [sys.executable, "-m", "rb_tui", *args]
 
-
-# ── Windows: скрытый автозапуск (HKCU Run, без прав администратора) ──
 
 def windows_run_value(cmd=None):
     """Командная строка для ключа Run."""
@@ -101,8 +88,6 @@ def _registry_delete():
         return False
 
 
-# ── Linux: systemd user service ──
-
 def systemd_dir():
     base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
         os.path.expanduser("~"), ".config")
@@ -123,8 +108,6 @@ def systemd_service_text(cmd):
         "WantedBy=default.target\n"
     )
 
-
-# ── macOS: launchd ──
 
 def _xml_escape(text):
     return (str(text).replace("&", "&amp;").replace("<", "&lt;")
@@ -158,8 +141,6 @@ def launchd_plist_path():
                         f"{LAUNCHD_LABEL}.plist")
 
 
-# ── запуск внешних команд ──
-
 def _run(argv, timeout=30):
     try:
         p = subprocess.run(argv, capture_output=True, timeout=timeout)
@@ -184,8 +165,6 @@ def _start_now(argv):
     except Exception:
         return False
 
-
-# ── публичное API ──
 
 def install(every=DEFAULT_EVERY, probe=DEFAULT_PROBE, system=None):
     """Поставить агент в автозапуск. Возвращает (успех, сообщение)."""

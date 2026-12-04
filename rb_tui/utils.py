@@ -1,5 +1,3 @@
-"""Утилиты: ANSI-цвета, JSONC-парсер, бэкапы, fzf, константы."""
-
 import json
 import os
 import shutil
@@ -56,8 +54,6 @@ def set_config(path):
     CONFIG = path
 
 
-# ── сохранённый ключ ──
-
 def stored_key_file():
     """Файл с ключом, который rb-tui запоминает после --setup."""
     return os.path.join(CACHE, "key.txt")
@@ -82,8 +78,6 @@ def save_stored_key(key):
             pass
 
 
-# ── ANSI colors ──
-
 def c(txt, code):
     return f"\033[{code}m{txt}\033[0m" if COLOR else str(txt)
 
@@ -95,8 +89,6 @@ def cy(t): return c(t, "36")
 def dim(t): return c(t, "2")
 def bold(t): return c(t, "1")
 
-
-# ── JSONC: разбор с комментариями ──
 
 def strip_jsonc(text):
     out, i, n, ins = [], 0, len(text), False
@@ -155,8 +147,6 @@ def check_url(url, allowed=("http", "https")):
         raise ValueError(f"недопустимый URL: {text!r}")
     return text
 
-
-# ── Атомарная запись ──
 
 def _replace_with_retry(src, dst, attempts=3):
     """os.replace с повторами: на Windows файл бывает занят антивирусом."""
@@ -228,8 +218,6 @@ def append_jsonl(path, entry):
         os.fsync(f.fileno())
 
 
-# ── Бэкапы ──
-
 def backup_prefix():
     """Имя бэкапа зависит от конфига: opencode.json.bak- или opencode.jsonc.bak-."""
     return os.path.basename(CONFIG) + ".bak-"
@@ -264,8 +252,6 @@ def prune_backups(days=30, dry_run=False):
             pass
     return removed
 
-
-# ── fzf ──
 
 def fzf_multi(items, header, prompt):
     """Выбрать несколько элементов. fzf, а без него – нумерованный список."""
@@ -324,8 +310,6 @@ def _numbered_pick(items, header, prompt):
         return []
     return [items[index] for index in parse_selection(raw, len(items))]
 
-
-# ── Тэги моделей ──
 
 def load_tags():
     try:

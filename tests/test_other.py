@@ -1,5 +1,3 @@
-"""Consolidated tests."""
-
 from rb_tui import api
 from rb_tui import cli, commands
 from rb_tui import commands
@@ -21,9 +19,6 @@ import unittest
 import urllib.error
 import zipfile
 
-
-
-# === from test_textfit.py ===
 
 class TextFitTest(unittest.TestCase):
     def test_plain_width(self):
@@ -60,8 +55,6 @@ class TextFitTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_debug.py ===
 
 class DebugLogTest(unittest.TestCase):
     def setUp(self):
@@ -146,8 +139,6 @@ class DebugEnabledTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_update.py ===
 
 class VersionTest(unittest.TestCase):
     def test_parse_plain_and_v_prefix(self):
@@ -559,8 +550,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_release_notes.py ===
-
 TEXT = """# Changelog
 
 ## 0.5.0-beta.2 (2026-11-22)
@@ -599,8 +588,6 @@ class ReleaseNotesExtractTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-
-# === from test_init.py ===
 
 class CaBundleTest(unittest.TestCase):
     def setUp(self):
@@ -650,8 +637,6 @@ if __name__ == "__main__":
     unittest.main()
 
 
-# === from test_api.py ===
-
 class HttpJsonTest(unittest.TestCase):
     def test_rejects_file_scheme(self):
         with self.assertRaises(ValueError):
@@ -674,8 +659,6 @@ class FetchCatalogTest(unittest.TestCase):
         self.assertEqual(owned, {"a": "x", "b": "unknown"})
         self.assertIsNone(err)
 
-
-# === from test_commands.py ===
 
 class ProbeBudgetTest(unittest.TestCase):
     def test_success_commits_budget(self):
