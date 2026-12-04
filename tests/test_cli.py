@@ -5,6 +5,7 @@ from rb_tui import schedule
 from rb_tui import setup, utils
 from rb_tui import uninstall, utils
 from unittest import mock
+import argparse
 import io
 import json
 import os
@@ -108,6 +109,34 @@ class SubcommandTest(unittest.TestCase):
         args = self.parse("stats", "--json", "m.json")
         self.assertEqual(args.json, "m.json")
         self.assertFalse(args.stats)
+
+    def test_parser_shape_survives_python_versions(self):
+        """Две ловушки argparse, о которые спотыкался разбор.
+
+        Позиционные аргументы с default=SUPPRESS: до 3.13 «==SUPPRESS==»
+        доезжает до type()/choices, и `rb-tui debug` падает. А usage без
+        явной строки считается по приватному _format_actions_usage, которого
+        в 3.14 уже нет.
+        """
+        stack = [cli._build_parser()]
+        seen = 0
+        while stack:
+            parser = stack.pop()
+            usage = parser.format_usage()
+            for action in parser._actions:
+                if not action.option_strings:
+                    self.assertNotEqual(action.default, argparse.SUPPRESS,
+                                        f"{parser.prog}: позиционный {action.dest}")
+                if isinstance(action, argparse._SubParsersAction):
+                    stack.extend(action.choices.values())
+            if parser.usage is None:
+                self.fail(f"{parser.prog}: usage не задан явно")
+            self.assertNotIn("[", parser.prog, f"prog собран из usage: {usage}")
+            for flag, action in parser._option_string_actions.items():
+                if action.help is argparse.SUPPRESS:
+                    self.assertNotIn(flag, usage, parser.prog)
+                    seen += 1
+        self.assertGreater(seen, 40)
 
     def test_help_lists_commands_not_flags(self):
         text = cli._build_parser().format_help()

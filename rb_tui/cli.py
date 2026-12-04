@@ -174,16 +174,37 @@ _LEGACY_COMMANDS = {
 }
 
 
-class _Formatter(argparse.RawDescriptionHelpFormatter):
-    """usage только по видимым опциям: 60 скрытых флагов ломают справку."""
+_USAGE = {
+    # Строка usage приходится писать руками: в 3.14 у HelpFormatter больше нет
+    # _format_actions_usage, а скрывать в usage 60 легаси-флагов переопределением
+    # add_usage значило бы зависеть от приватного API.
+    "": "[-h] [--version] [-y] КОМАНДА ...",
+    "sync": "[--probe-budget N]",
+    "report": "[--diff]",
+    "config": "[ACTION] [ARG ...] [--backups D] [--metrics D] [--path P] "
+              "[--model M] [--api-key K]",
+    "test": "[--probe-budget N] [--probe-reset] [--model MODEL] "
+            "[--webhook URL]",
+    "probe": "MODEL [--probe-reset]",
+    "bench": "MODEL [OTHER] [--speed]",
+    "stats": "[ВИД] [ARG] [--sort S] [--json PATH] [--html PATH] "
+             "[--csv PATH] [--webhook URL]",
+    "serve": "[start|stop|status] [--host HOST] [--port PORT]",
+    "agent": "[ACTION] [--every N] [--probe-budget N] [--interval SEC] "
+             "[--runs N] [--lines N]",
+    "setup": "[--agent NAME] [--dry-run]",
+    "doctor": "",
+    "update": "[--check]",
+    "uninstall": "[--restore-config] [--keep-cache] [--dry-run]",
+    "debug": "[N] [--clear] [--notify] [--report FILE]",
+    "alerts": "",
+    "diag": "",
+    "version": "",
+}
 
-    def add_usage(self, usage, actions, groups, prefix=None):
-        # prefix="" - это argparse вычисляет prog для подкоманд, не трогать.
-        keep = [a for a in actions
-                if a.help is not _S or a.dest == "command"]
-        text = self._format_actions_usage(keep, groups)
-        super().add_usage(f"{self._prog} {text}".strip(), actions, groups,
-                          prefix)
+
+class _Formatter(argparse.RawDescriptionHelpFormatter):
+    """Только заголовки секций; %(prog)s подставляет и алиасы команд."""
 
 
 class _CommandParser(argparse.ArgumentParser):
@@ -229,6 +250,7 @@ def _conn(parser, *names):
 def _build_parser():
     parser = _CommandParser(
         prog="rb-tui",
+        usage=f"%(prog)s {_USAGE['']}",
         description="Каталог моделей ReformBoss для OpenCode: синк, пробы, "
                     "метрики, дашборд, фоновый агент.",
         epilog=(
@@ -252,11 +274,15 @@ def _build_parser():
     parser.add_argument("-y", "--yes", action="store_true", default=_S,
                         help="не спрашивать подтверждение")
     _conn(parser, "--config", "--key", "--base-url", "--source", "--ide-cache")
-    sub = parser.add_subparsers(dest="command", metavar="КОМАНДА")
+    # prog задаём явно: без него argparse строит префикс подкоманд из usage,
+    # и до 3.13 «rb-tui [-h] ... КОМАНДА» попадал в каждую справку команды.
+    sub = parser.add_subparsers(dest="command", metavar="КОМАНДА",
+                                prog=parser.prog)
 
     def cmd(name, help_text, aliases=()):
         return sub.add_parser(name, aliases=list(aliases), help=help_text,
-                              description=help_text)
+                              description=help_text,
+                              usage=f"%(prog)s {_USAGE.get(name, '')}".rstrip())
 
     # --- каталог и конфиг -------------------------------------------------
     sp = cmd("sync", "синхронизировать каталог ReformBoss с конфигом OpenCode")
@@ -324,10 +350,9 @@ def _build_parser():
     sp.add_argument("view", metavar="ВИД", nargs="?",
                     choices=("summary", "top", "history", "trend", "lifetime",
                              "anomalies", "owners", "info", "search", "filter"),
-                    default=_S,
                     help="summary (default) | top | history | trend | lifetime | "
                          "anomalies | owners | info | search | filter")
-    sp.add_argument("value", metavar="ARG", nargs="?", default=_S,
+    sp.add_argument("value", metavar="ARG", nargs="?",
                     help="модель для history/trend/info, тег для filter, "
                          "запрос для search, N для top")
     sp.add_argument("--sort", choices=["ttft", "tps", "rate", "combined"],
@@ -345,7 +370,7 @@ def _build_parser():
 
     # --- дашборд ----------------------------------------------------------
     sp = cmd("serve", "веб-дашборд")
-    sp.add_argument("action", metavar="ACTION", nargs="?", default=_S,
+    sp.add_argument("action", metavar="ACTION", nargs="?",
                     choices=("start", "stop", "status"),
                     help="start (default) | stop | status")
     sp.add_argument("--stop", dest="serve_action", action="store_const",
@@ -360,7 +385,7 @@ def _build_parser():
 
     # --- фоновый агент ----------------------------------------------------
     sp = cmd("agent", "фоновый агент: статус, цикл, лог, автозапуск")
-    sp.add_argument("action", metavar="ACTION", nargs="?", default=_S,
+    sp.add_argument("action", metavar="ACTION", nargs="?",
                     choices=("status", "cycle", "run", "watch", "log",
                              "install", "remove"),
                     help="status (default) | cycle | run | watch | log | "
@@ -407,8 +432,7 @@ def _build_parser():
     _legacy(sp)
 
     sp = cmd("debug", "журналы отладки: показать, очистить, проверить уведомления")
-    sp.add_argument("count", metavar="N", nargs="?", type=int, const=40,
-                    default=_S, help="сколько записей показать (default: 40)")
+    sp.add_argument("count", metavar="N", nargs="?", type=int, const=40, help="сколько записей показать (default: 40)")
     sp.add_argument("--clear", dest="debug_clear", action="store_true",
                     default=_S, help="очистить журналы")
     sp.add_argument("--notify", dest="test_notify", action="store_true",
