@@ -1,8 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ReformBoss Catalog">
-  <rect width="512" height="512" rx="112" fill="#0d141c"/>
-  <rect x="18" y="18" width="476" height="476" rx="94" fill="none" stroke="#26303b" stroke-width="6"/>
-  <path d="M 119 171 L 204 256 L 119 341" fill="none" stroke="#58a6ff" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="252" y="264" width="40" height="96" rx="10" fill="#2f81f7"/>
-  <rect x="312" y="208" width="40" height="152" rx="10" fill="#45a8c9"/>
-  <rect x="372" y="152" width="40" height="208" rx="10" fill="#3fb950"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <!-- Terminal cursor + pulse: abstract 'rb' -->
+  <rect x="48" y="64" width="160" height="128" rx="8" stroke="#9ca3af" stroke-width="12" fill="none"/>
+  <rect x="72" y="64" width="8" height="128" fill="#9ca3af"/>
+  <circle cx="64" cy="88" r="6" fill="#9ca3af"/>
+  <circle cx="64" cy="112" r="6" fill="#9ca3af"/>
+  <!-- Signal bars inside -->
+  <rect x="92" y="144" width="12" height="24" rx="2" fill="#9ca3af"/>
+  <rect x="112" y="120" width="12" height="48" rx="2" fill="#9ca3af"/>
+  <rect x="132" y="96" width="12" height="72" rx="2" fill="#9ca3af"/>
+  <!-- Checkmark -->
+  <path d="M 168 116 L 180 128 L 200 108" stroke="#9ca3af" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
 </svg>
