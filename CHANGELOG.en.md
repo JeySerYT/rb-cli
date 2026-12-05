@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ### Fixed
 
+- `rb-tui agent log N` accepts the positional line count promised by the
+  changelog (previously only `--lines N` worked).
+- `rb-tui bench` no longer prints its header twice, and a zero TTS is shown as
+  `0.0s` instead of `-s`.
 - Command parsing now works on Python 3.10–3.14: Python 3.10 passed positional
   `default=SUPPRESS` values into `type()`, while Python 3.14 removed the private
   `HelpFormatter._format_actions_usage` method.

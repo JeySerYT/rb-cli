@@ -191,14 +191,13 @@ _USAGE = {
     "stats": "[ВИД] [ARG] [--sort S] [--json PATH] [--html PATH] "
              "[--csv PATH] [--webhook URL]",
     "serve": "[start|stop|status] [--host HOST] [--port PORT]",
-    "agent": "[ACTION] [--every N] [--probe-budget N] [--interval SEC] "
+    "agent": "[ACTION] [N] [--every N] [--probe-budget N] [--interval SEC] "
              "[--runs N] [--lines N]",
     "setup": "[--agent NAME] [--dry-run]",
     "doctor": "",
     "update": "[--check]",
     "uninstall": "[--restore-config] [--keep-cache] [--dry-run]",
     "debug": "[N] [--clear] [--notify] [--report FILE]",
-    "alerts": "",
     "diag": "",
     "version": "",
 }
@@ -405,6 +404,8 @@ def _build_parser():
                              "install", "remove"),
                     help="status (default) | cycle | run | watch | log | "
                          "install | remove")
+    sp.add_argument("count", metavar="N", nargs="?", type=int,
+                    help="строк для action=log (как --lines)")
     sp.add_argument("--every", type=int, default=_S, metavar="SEC",
                     help="интервал цикла в секундах (default: 300)")
     sp.add_argument("--probe-budget", nargs="?", const=guard.DEFAULT_BUDGET,
@@ -529,7 +530,7 @@ def _normalize(args):
             args.watch = True
         elif action == "log":
             if args.agent_log is None:
-                args.agent_log = 20
+                args.agent_log = args.count if args.count is not None else 20
         elif action in ("install", "remove"):
             args.schedule = action
 
@@ -662,6 +663,8 @@ def _validate_command(parser, args, cmd):
             parser.error("--interval и --runs работают с `rb-tui agent watch`")
         if args.agent_log is not None and action != "log":
             parser.error("--lines работает с `rb-tui agent log`")
+        if args.count is not None and action != "log":
+            parser.error("число строк работает с `rb-tui agent log [N]`")
 
     if cmd == "config":
         if (args.prune_backups is not None or args.prune_metrics is not None) \
