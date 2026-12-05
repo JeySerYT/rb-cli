@@ -554,14 +554,15 @@ def print_grouped_by_owner(metrics=None, owned=None):
 
 def print_bench_results(results, model_id):
     """Вывод результатов бенчмарка."""
-    print(bold(f"  БЕНЧМАРК: {model_id}"))
     for row in results:
         print(f"  {dim('промпт')} #{row['prompt']}")
         if row.get("status") == "OK":
             tps = row.get("tps")
             tps_s = f"{tps} tok/s" if tps is not None else "-"
+            tts = row.get("tts")
+            tts_s = f"{tts}s" if tts is not None else "-"
             print(f"    {dim('TTFT:')} {row['ttft']}s  {dim('TTS:')} "
-                  f"{row.get('tts') or '-'}s  {dim('TPS:')} {tps_s}")
+                  f"{tts_s}  {dim('TPS:')} {tps_s}")
             print(f"    {dim('токенов:')} {row['tokens']}  {dim('длина:')} {row['len']} симв.")
             text = row.get("content") or ""
             print(f"    {dim(text[:120] + '...' if len(text) > 120 else text)}")

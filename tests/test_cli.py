@@ -96,6 +96,8 @@ class SubcommandTest(unittest.TestCase):
         self.assertEqual(self.parse("serve", "stop").serve_action, "stop")
         self.assertEqual(self.parse("serve", "status").serve_action, "status")
         self.assertEqual(self.parse("agent", "log").agent_log, 20)
+        self.assertEqual(self.parse("agent", "log", "5").agent_log, 5)
+        self.assertEqual(self.parse("agent", "log", "--lines", "7").agent_log, 7)
         self.assertEqual(self.parse("debug").debug_log, 40)
         self.assertTrue(self.parse("debug", "--clear").debug_clear)
         self.assertEqual(self.parse("debug", "10").debug_log, 10)
@@ -216,6 +218,7 @@ class ValidateArgsTest(unittest.TestCase):
 
         check("stats", "--sort", "tps")
         check("agent", "--lines", "5")
+        check("agent", "status", "5")
         check("agent", "status", "--every", "60")
         check("config", "--backups", "7")
         check("config", "tag", "only-model")
