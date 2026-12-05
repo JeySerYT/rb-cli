@@ -145,7 +145,7 @@ _DEFAULTS = {
     "other": None, "action": None, "view": None, "value": None,
     "args": None, "count": None, "speed_only": False, "check_only": False,
     "agent_log": None, "no_telemetry": False, "telemetry_dump": False,
-    "telemetry_send": False,
+    "telemetry_send": False, "prune_unstable": False, "dead_only": False,
 }
 
 # Опции, общие у всех команд, - где они реально нужны.
@@ -182,8 +182,8 @@ _USAGE = {
     "": "[-h] [--version] [-y] КОМАНДА ...",
     "sync": "[--probe-budget N]",
     "report": "[--diff]",
-    "config": "[ACTION] [ARG ...] [--backups D] [--metrics D] [--path P] "
-              "[--model M] [--api-key K]",
+    "config": "[ACTION] [ARG ...] [--backups D] [--metrics D] [--dead-only] "
+              "[--path P] [--model M] [--api-key K]",
     "test": "[--probe-budget N] [--probe-reset] [--model MODEL] "
             "[--webhook URL]",
     "probe": "MODEL [--probe-reset]",
@@ -263,6 +263,7 @@ def _build_parser():
             "  rb-tui serve stop            остановить дашборд\n"
             "  rb-tui agent install --every 600\n"
             "  rb-tui config settings backups_keep=10\n"
+            "  rb-tui config prune-unstable --dry-run\n"
             "\n"
             "общие флаги (--config, --key, --base-url, --source, --ide-cache)\n"
             "работают и до команды, и после неё.\n"
@@ -307,10 +308,12 @@ def _build_parser():
 
     sp = cmd("config", "конфиг и настройки rb-tui")
     sp.add_argument("action", metavar="ACTION", nargs="?",
-                    choices=("check", "settings", "prune", "tag", "agents",
-                             "export", "telemetry-dump", "telemetry-send"),
-                    help="check (default) | settings | prune | tag | agents | "
-                         "export | telemetry-dump | telemetry-send")
+                    choices=("check", "settings", "prune", "prune-unstable",
+                             "tag", "agents", "export", "telemetry-dump",
+                             "telemetry-send"),
+                    help="check (default) | settings | prune | prune-unstable | "
+                         "tag | agents | export | telemetry-dump | "
+                         "telemetry-send")
     sp.add_argument("args", metavar="ARG", nargs="*",
                     help="KEY=VALUE для settings, MODEL TAG для tag, "
                          "TARGET для export")
@@ -320,6 +323,8 @@ def _build_parser():
     sp.add_argument("--metrics", dest="prune_metrics", nargs="?", const=90,
                     type=int, default=_S, metavar="DAYS",
                     help="удалить метрики старше N дней (default: 90)")
+    sp.add_argument("--dead-only", action="store_true", default=_S,
+                    help="prune-unstable: прятать только dead, unstable оставить")
     sp.add_argument("--path", dest="export_path", default=_S, metavar="PATH",
                     help="куда записать фрагмент конфига (default: stdout)")
     sp.add_argument("--model", dest="export_model", default=_S, metavar="MODEL",
@@ -538,6 +543,8 @@ def _normalize(args):
         elif action == "prune":
             if args.prune_backups is None and args.prune_metrics is None:
                 args.prune_backups, args.prune_metrics = 30, 90
+        elif action == "prune-unstable":
+            args.prune_unstable = True
         elif action == "tag":
             args.tag = list(args.args)
         elif action == "agents":
@@ -660,6 +667,12 @@ def _validate_command(parser, args, cmd):
         if (args.prune_backups is not None or args.prune_metrics is not None) \
                 and action != "prune":
             parser.error("--backups и --metrics работают с `rb-tui config prune`")
+        if args.dead_only and action != "prune-unstable":
+            parser.error("--dead-only работает с `rb-tui config prune-unstable`")
+        if args.dry_run and action != "prune-unstable":
+            parser.error("--dry-run работает с `rb-tui config prune-unstable`")
+        if args.yes and action != "prune-unstable":
+            parser.error("--yes работает с `rb-tui config prune-unstable`")
         if (args.export_path is not None or args.export_model is not None
                 or args.api_key is not None) and action != "export":
             parser.error("--path, --model и --api-key работают с `rb-tui "
@@ -667,8 +680,9 @@ def _validate_command(parser, args, cmd):
         if action == "tag":
             if len(args.args or ()) != 2:
                 parser.error("нужны MODEL и TAG: rb-tui config tag gpt-5 work")
-        elif args.args and action in ("check", "prune", "agents",
-                                      "telemetry-dump", "telemetry-send"):
+        elif args.args and action in ("check", "prune", "prune-unstable",
+                                      "agents", "telemetry-dump",
+                                      "telemetry-send"):
             parser.error(f"лишние аргументы для `rb-tui config {action}`")
 
     if cmd == "bench" and args.speed_only and args.other:
@@ -932,6 +946,19 @@ def main(argv=None):
         sent, msg = telemetry.flush(timeout=10)
         print(g(f"  {msg}") if sent else dim(f"  {msg}"))
         if not sent and telemetry.endpoint():
+            sys.exit(1)
+        return
+
+    if args.prune_unstable:
+        _settings, cfg_models = _optional_config()
+        if not cfg_models:
+            fail("  в конфиге нет моделей: прятать нечего "
+                 "(rb-tui config check)")
+        ok, _hidden = commands.hide_weak_models(
+            cfg_models, include_unstable=not args.dead_only,
+            yes=args.yes, dry_run=args.dry_run,
+        )
+        if not ok:
             sys.exit(1)
         return
 

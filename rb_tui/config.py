@@ -193,8 +193,12 @@ def indent_of_entry(raw, open_idx):
     return m.group(1) if m else " " * 8
 
 
-def apply_edits(adds, comment_out, deletes, note_date):
-    """(ok, сообщение). Построчные правки, комментарии сохраняются."""
+def apply_edits(adds, comment_out, deletes, note_date, note="нет в каталоге с"):
+    """(ok, сообщение). Построчные правки, комментарии сохраняются.
+
+    note - причина в комментарии рядом с моделью: по умолчанию «нет в каталоге
+    с DATE», для нестабильных моделей передают свою.
+    """
     raw = read_raw()
     span = find_models_span(raw)
     if not span:
@@ -227,7 +231,7 @@ def apply_edits(adds, comment_out, deletes, note_date):
         ind = re.match(r"[ \t]*", lines[0]).group(0)
         repl = "\n".join(
             ind + "// " + line.strip()
-            + (f"  // нет в каталоге с {note_date}" if idx == 0 else "")
+            + (f"  // {note} {note_date}" if idx == 0 else "")
             for idx, line in enumerate(lines)
         )
         block = block[:start] + repl + block[end:]

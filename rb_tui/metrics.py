@@ -201,6 +201,19 @@ def model_status(metrics, model_id):
         return "dead"
 
 
+def weak_models(metrics, models=None, include_unstable=False):
+    """Кандидаты спрятать из конфига: dead, а с include_unstable ещё и unstable.
+
+    Возвращает [(model_id, status)] – сначала мёртвые, внутри группы по алфавиту.
+    unknown и stable не трогаем: модель без замеров не виновата, что её не пробовали.
+    """
+    wanted = {"dead", "unstable"} if include_unstable else {"dead"}
+    names = metrics.keys() if models is None else models
+    found = [(mid, model_status(metrics, mid)) for mid in names]
+    found = [(mid, status) for mid, status in found if status in wanted]
+    return sorted(found, key=lambda pair: (pair[1] != "dead", pair[0]))
+
+
 def avg_ttft(metrics, model_id):
     """Средний TTFT среди успешных запросов."""
     hist = metrics.get(model_id, [])

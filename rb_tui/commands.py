@@ -6,7 +6,7 @@ from rb_tui import __version__, debug, guard
 from rb_tui.api import fetch_catalog
 from rb_tui.metrics import (
     load_metrics, save_metrics, record_metric,
-    model_status, avg_ttft, success_rate,
+    model_status, avg_ttft, success_rate, weak_models,
 )
 from rb_tui.probe import (
     probe_all, speed_test, compare_models, bench_model, ProbeThrottled,
@@ -89,6 +89,73 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
                     throttled=throttled)
 
     return results, throttled
+
+
+def _hide_confirm(question, yes, ask=None):
+    """Согласие на правку конфига: --yes, ответ в меню или tty-вопрос."""
+    if yes:
+        return True
+    if ask is not None:
+        answer = ask(f"  {question} [y/N]: ")
+        return (answer or "").strip().lower() in ("y", "yes", "д", "да")
+    if not sys.stdin.isatty():
+        print(dim("  без --yes в неинтерактивном режиме конфиг не трогаю"))
+        return False
+    print(f"  {y(question)} [y/N] ", end="", flush=True)
+    try:
+        return input().strip().lower() in ("y", "yes", "д", "да")
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
+def hide_weak_models(cfg_models, metrics=None, include_unstable=True,
+                     yes=False, dry_run=False, ask=None):
+    """Спрятать слабые модели конфига: (успех, сколько закомментировано).
+
+    Правка одна на всех: apply_edits делает ровно один бэкап и откатывается,
+    если JSON перестал разбираться. Модели без замеров не трогаем.
+    """
+    from rb_tui.config import apply_edits
+
+    metrics = load_metrics() if metrics is None else metrics
+    weak = weak_models(metrics, cfg_models, include_unstable=include_unstable)
+    scope = "dead и unstable" if include_unstable else "только dead"
+    if not weak:
+        print(dim(f"  прятать нечего ({scope}): "
+                  "модели конфига живы или ещё без замеров"))
+        return True, 0
+
+    print(bold(f"  СПРЯТАТЬ ИЗ КОНФИГА ({scope}): {len(weak)}"))
+    for mid, status in weak:
+        badge = f"{status:<9}"
+        badge = r(badge) if status == "dead" else y(badge)
+        rate = success_rate(metrics, mid)
+        rate_s = f"{rate}%" if rate is not None else "-"
+        print(f"  {mid:<34} {badge} success {rate_s}")
+
+    if dry_run:
+        print(dim("  --dry-run: конфиг не тронут"))
+        return True, 0
+    if not _hide_confirm(f"закомментировать {len(weak)} моделей?", yes, ask):
+        # Отказ в неинтерактивном режиме - ошибка запуска, отказ человека - нет.
+        refused = ask is None and not yes and not sys.stdin.isatty()
+        print(dim("  отменено, конфиг не тронут"))
+        return not refused, 0
+
+    ok, msg = apply_edits(
+        adds=[], comment_out=[mid for mid, _ in weak], deletes=[],
+        note_date=datetime.now().strftime("%d.%m.%Y"),
+        note="спрятана по замерам с",
+    )
+    debug.event("config", "спрятать слабые модели", count=len(weak),
+                unstable=include_unstable, ok=ok, detail=msg)
+    if ok:
+        print(g(f"  закомментировано {len(weak)}, бэкап: {msg}"))
+        print(dim("  вернуть: раскомментируй строки в конфиге "
+                  "или восстанови бэкап"))
+    else:
+        print(r(f"  {msg}"))
+    return ok, len(weak) if ok else 0
 
 
 def handle_throttle(e):
