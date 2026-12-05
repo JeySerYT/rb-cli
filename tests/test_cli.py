@@ -371,6 +371,22 @@ class ExportCommandTest(unittest.TestCase):
         self.assertIn("reformboss.codex.toml", names)
         self.assertIn("reformboss.cursor.txt", names)
 
+    def test_api_key_requires_export_path(self):
+        with self.assertRaises(SystemExit) as ctx:
+            self.run_cli("--source", "ide", "--ide-cache", self.cache,
+                         "--export-agent", "opencode", "--api-key", "sk-test")
+        self.assertEqual(ctx.exception.code, 1)
+
+    def test_api_key_goes_to_file_not_stdout(self):
+        out = os.path.join(self.tmp.name, "agent.json")
+        text = self.run_cli("--source", "ide", "--ide-cache", self.cache,
+                            "--export-agent", "opencode",
+                            "--api-key", "sk-test", "--export-path", out)
+        self.assertNotIn("sk-test", text)
+        self.assertIn(out, text)
+        with io.open(out, encoding="utf-8") as f:
+            self.assertIn("sk-test", f.read())
+
     def test_missing_cache_exits(self):
         missing = os.path.join(self.tmp.name, "nope.json")
         with self.assertRaises(SystemExit) as ctx:

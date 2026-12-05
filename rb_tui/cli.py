@@ -329,7 +329,8 @@ def _build_parser():
     sp.add_argument("--model", dest="export_model", default=_S, metavar="MODEL",
                     help="основная модель для экспорта")
     sp.add_argument("--api-key", default=_S, metavar="KEY",
-                    help="ключ для фрагмента (default: плейсхолдер)")
+                    help="ключ для фрагмента; требует --path, чтобы ключ "
+                         "не попал в консоль (default: плейсхолдер)")
     _legacy(sp)
 
     # --- пробы и замеры ---------------------------------------------------
@@ -1082,6 +1083,11 @@ def main(argv=None):
                 print(text, end="")
             return
 
+        # С ключом пишем только в файл: консоль и логи не должны видеть
+        # секрет (см. py/clear-text-logging-sensitive-data).
+        if args.api_key and not args.export_path:
+            fail("  --api-key требует --path: конфиг с ключом "
+                 "в консоль не печатаю")
         try:
             if args.export_agent == "all":
                 rendered = agents.render_all(
@@ -1096,7 +1102,8 @@ def main(argv=None):
         except ValueError as e:
             fail(f"  {e}")
         if args.export_path:
-            print(f"  экспорт: {out}")
+            # Печатаем путь, а не результат: с --api-key там был бы ключ.
+            print(f"  экспорт: {args.export_path}")
         else:
             print(out, end="" if out.endswith("\n") else "\n")
         return
