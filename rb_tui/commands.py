@@ -75,6 +75,11 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
     if results:
         metrics = load_metrics()
         for mid, status, ttft, tts, total, tokens, fp, msg in results:
+            if status == "SKIP":
+                # Rate limit ничего не говорит о модели: в историю не пишем,
+                # иначе она быстро станет «dead» из-за лимитов ключа.
+                debug.warn("probe", f"{mid}: пропущена по лимиту {msg}", model=mid)
+                continue
             metrics = record_metric(
                 metrics, mid, status, ttft, total, tokens, fp, msg, tts=tts,
             )
@@ -85,8 +90,11 @@ def run_probe_cycle(base, key, live, budget=None, progress=False, verbose=True):
         save_metrics(metrics)
         guard.commit(len(results), [item[0] for item in results])
         ok = sum(1 for item in results if item[1] == "OK")
+        skipped = sum(1 for item in results if item[1] == "SKIP")
+        if verbose and skipped:
+            print(y(f"  пропущено по лимиту: {skipped} из {len(results)}"))
         debug.event("probe", "прогон завершён", ok=ok, total=len(results),
-                    throttled=throttled)
+                    skipped=skipped, throttled=throttled)
 
     return results, throttled
 

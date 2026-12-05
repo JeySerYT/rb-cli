@@ -91,6 +91,7 @@ class AutoSourceTest(unittest.TestCase):
         self.assertEqual(owned["api-model"], "x")
         self.assertEqual(meta["source"], "api")
         self.assertEqual(details[0]["provider"], "x")
+        self.assertEqual(details[0]["name"], "API Model")
 
     def test_auto_without_cache_and_key_keeps_ide_error(self):
         with tempfile.TemporaryDirectory() as tmp:

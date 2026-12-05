@@ -37,6 +37,33 @@ BASE = """{
 """
 
 
+class PrettyNameTest(unittest.TestCase):
+    def test_provider_prefix_and_acronyms(self):
+        self.assertEqual(utils.pretty_name("atr-glm5.3"), "GLM 5.3")
+        self.assertEqual(utils.pretty_name("atr-kimi-k3"), "Kimi K3")
+        self.assertEqual(utils.pretty_name("atr-gpt-5.6-terra"), "GPT 5.6 Terra")
+
+    def test_versions_keep_dots(self):
+        self.assertEqual(utils.pretty_name("swe-2.1"), "Swe 2.1")
+        self.assertEqual(utils.pretty_name("qwen3.8-flash"), "Qwen 3.8 Flash")
+        self.assertEqual(utils.pretty_name("claude-haiku-5-5"),
+                         "Claude Haiku 5.5")
+
+    def test_brands_sizes_and_paths(self):
+        self.assertEqual(utils.pretty_name("DeepSeek-V4-Flash"),
+                         "DeepSeek V4 Flash")
+        self.assertEqual(utils.pretty_name("zqwen-vl-8b"), "ZQwen VL 8B")
+        self.assertEqual(utils.pretty_name("liquid/lfm-3-1.7b:free"),
+                         "Liquid LFM 3 1.7B Free")
+        self.assertEqual(utils.pretty_name("thinkingmachines/Inkling-2-Mini"),
+                         "Thinking Machines Inkling 2 Mini")
+
+    def test_empty_and_plain(self):
+        self.assertEqual(utils.pretty_name("auto"), "Auto")
+        self.assertEqual(utils.pretty_name(""), "")
+        self.assertEqual(utils.pretty_name(None), "")
+
+
 class ConfigTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -78,8 +105,35 @@ class ConfigTest(unittest.TestCase):
         data = self.parsed()
         self.assertIn("gamma", data["providers"]["reformboss"]["models"])
         self.assertEqual(
+            data["providers"]["reformboss"]["models"]["gamma"]["name"], "Gamma",
+        )
+        self.assertEqual(
             list(data["providers"]["other"]["models"]), ["wrong-model"],
         )
+
+    def test_normalize_names_rewrites_reformboss_only(self):
+        raw = self.read().replace(
+            '"alpha": { "name": "Alpha" }',
+            '"atr-glm5.3": { "name": "Atr Glm 5 3" }',
+        )
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(raw)
+        ok, msg = config.normalize_names()
+        self.assertTrue(ok, msg)
+        data = self.parsed()
+        self.assertEqual(
+            data["providers"]["reformboss"]["models"]["atr-glm5.3"]["name"],
+            "GLM 5.3",
+        )
+        self.assertEqual(
+            data["providers"]["other"]["models"]["wrong-model"]["name"], "Wrong",
+        )
+        self.assertIn("обновлено имён: 1", msg)
+
+    def test_normalize_names_is_noop_when_already_pretty(self):
+        ok, msg = config.normalize_names()
+        self.assertTrue(ok, msg)
+        self.assertEqual(msg, "имена уже в порядке")
 
     def test_apply_edits_with_multiline_entry(self):
         raw = (BASE % self.key.replace("\\", "\\\\")).replace(

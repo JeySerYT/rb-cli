@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -135,8 +136,77 @@ def parse_ok(raw):
         return False
 
 
+# Служебный префикс шлюза ReformBoss: в имени модели он только мешает.
+_MODEL_PREFIXES = ("atr-", "atr_", "atr/")
+
+# Слова, которые пишутся капсом или своим брендовым регистром.
+_MODEL_UPPER = {
+    "glm": "GLM",
+    "gpt": "GPT",
+    "vl": "VL",
+    "lfm": "LFM",
+    "ai": "AI",
+    "api": "API",
+    "ocr": "OCR",
+    "asr": "ASR",
+    "tts": "TTS",
+    "sdk": "SDK",
+}
+_MODEL_BRANDS = {
+    "deepseek": "DeepSeek",
+    "minimax": "MiniMax",
+    "sensenova": "SenseNova",
+    "thinkingmachines": "Thinking Machines",
+    "zimage": "ZImage",
+    "zqwen": "ZQwen",
+    "xhigh": "XHigh",
+}
+
+
+def _model_word(word):
+    low = word.lower()
+    if low in _MODEL_BRANDS:
+        return _MODEL_BRANDS[low]
+    if low in _MODEL_UPPER:
+        return _MODEL_UPPER[low]
+    if re.fullmatch(r"\d+(?:\.\d+)*", word):
+        return word
+    # 8b, 1.7b -> 8B, 1.7B: суффикс размера пишется капсом.
+    m = re.fullmatch(r"(\d+(?:\.\d+)*)([a-z]+)", low)
+    if m:
+        return m.group(1) + m.group(2).upper()
+    return low[:1].upper() + low[1:]
+
+
 def pretty_name(mid):
-    return mid.replace("-", " ").replace(".", " ").title()
+    """Человеческое имя модели из id: atr-glm5.3 -> GLM 5.3."""
+    text = str(mid or "").strip()
+    for prefix in _MODEL_PREFIXES:
+        if text.lower().startswith(prefix):
+            text = text[len(prefix):]
+            break
+    text = re.sub(r"[/_:]", "-", text)
+    words = []
+    for chunk in text.split("-"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        # glm5.3, qwen3.8 -> glm 5.3, qwen 3.8; k3 и v4 остаются одним словом.
+        m = re.fullmatch(r"([A-Za-z]{3,})(\d.*)", chunk)
+        if m:
+            words.extend([m.group(1), m.group(2)])
+        else:
+            words.append(chunk)
+    parts = []
+    for word in words:
+        pretty = _model_word(word)
+        # claude-haiku-5-5 -> Claude Haiku 5.5: две цифры через дефис - версия.
+        if (parts and re.fullmatch(r"\d", parts[-1])
+                and re.fullmatch(r"\d", pretty)):
+            parts[-1] += "." + pretty
+        else:
+            parts.append(pretty)
+    return " ".join(parts) or str(mid or "")
 
 
 def check_url(url, allowed=("http", "https")):

@@ -12,7 +12,8 @@ from rb_tui.alerts import (
     webhook_format,
 )
 from rb_tui.api import base_and_key
-from rb_tui.config import config_check, diff_with_last_backup, load_config
+from rb_tui.config import (config_check, diff_with_last_backup, load_config,
+                           normalize_names)
 from rb_tui.dashboard import (DEFAULT_HOST, DEFAULT_PORT, serve, serve_status,
                               stop_serve)
 from rb_tui.export import export_csv, export_html, export_json
@@ -146,6 +147,7 @@ _DEFAULTS = {
     "args": None, "count": None, "speed_only": False, "check_only": False,
     "agent_log": None, "no_telemetry": False, "telemetry_dump": False,
     "telemetry_send": False, "prune_unstable": False, "dead_only": False,
+    "normalize_names": False,
 }
 
 # Опции, общие у всех команд, - где они реально нужны.
@@ -308,11 +310,11 @@ def _build_parser():
     sp = cmd("config", "конфиг и настройки rb-tui")
     sp.add_argument("action", metavar="ACTION", nargs="?",
                     choices=("check", "settings", "prune", "prune-unstable",
-                             "tag", "agents", "export", "telemetry-dump",
-                             "telemetry-send"),
+                             "normalize-names", "tag", "agents", "export",
+                             "telemetry-dump", "telemetry-send"),
                     help="check (default) | settings | prune | prune-unstable | "
-                         "tag | agents | export | telemetry-dump | "
-                         "telemetry-send")
+                         "normalize-names | tag | agents | export | "
+                         "telemetry-dump | telemetry-send")
     sp.add_argument("args", metavar="ARG", nargs="*",
                     help="KEY=VALUE для settings, MODEL TAG для tag, "
                          "TARGET для export")
@@ -547,6 +549,8 @@ def _normalize(args):
                 args.prune_backups, args.prune_metrics = 30, 90
         elif action == "prune-unstable":
             args.prune_unstable = True
+        elif action == "normalize-names":
+            args.normalize_names = True
         elif action == "tag":
             args.tag = list(args.args)
         elif action == "agents":
@@ -685,8 +689,8 @@ def _validate_command(parser, args, cmd):
             if len(args.args or ()) != 2:
                 parser.error("нужны MODEL и TAG: rb-tui config tag gpt-5 work")
         elif args.args and action in ("check", "prune", "prune-unstable",
-                                      "agents", "telemetry-dump",
-                                      "telemetry-send"):
+                                      "normalize-names", "agents",
+                                      "telemetry-dump", "telemetry-send"):
             parser.error(f"лишние аргументы для `rb-tui config {action}`")
 
     if cmd == "bench" and args.speed_only and args.other:
@@ -962,6 +966,13 @@ def main(argv=None):
             cfg_models, include_unstable=not args.dead_only,
             yes=args.yes, dry_run=args.dry_run,
         )
+        if not ok:
+            sys.exit(1)
+        return
+
+    if args.normalize_names:
+        ok, msg = normalize_names()
+        print(g(f"  {msg}") if ok else r(f"  {msg}"))
         if not ok:
             sys.exit(1)
         return
@@ -1303,6 +1314,9 @@ def main(argv=None):
             left = guard.set_cooldown(reason=str(msg)[:80])
             print(r(f"  ⛔ API включил защиту: {msg}"))
             print(y(f"  пробы на паузе {guard.human_left(left)}, метрика не записана"))
+            return
+        if status == "SKIP":
+            print(y(f"  {mid}: rate limit, модель пропущена; метрика не записана"))
             return
         metrics = record_metric(
             load_metrics(), mid, status, ttft, total, tokens, fp, msg, tts=tts,
