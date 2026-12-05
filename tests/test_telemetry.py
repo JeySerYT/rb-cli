@@ -24,6 +24,7 @@ class TelemetryTestBase(unittest.TestCase):
             mock.patch.object(settings, "PATH",
                               os.path.join(self.tmp.name, "settings.json")),
             mock.patch.dict(os.environ, {"RB_TUI_TELEMETRY": "",
+                                        "RB_TUI_TELEMETRY_ENDPOINT": "",
                                         "RB_TUI_TELEMETRY_SILENT": ""}),
         ):
             patcher.start()
@@ -41,6 +42,13 @@ class EnabledTest(TelemetryTestBase):
         sent, msg = telemetry.flush()
         self.assertEqual(sent, 0)
         self.assertIn("адрес", msg)
+
+    def test_env_endpoint_overrides_settings(self):
+        settings.set_value("telemetry_endpoint", "https://from-settings.example")
+        with mock.patch.dict(os.environ, {
+                "RB_TUI_TELEMETRY_ENDPOINT": " https://from-env.example "}):
+            self.assertEqual(telemetry.endpoint(), "https://from-env.example")
+        self.assertEqual(telemetry.endpoint(), "https://from-settings.example")
 
     def test_env_switch(self):
         for value in ("0", "false", "OFF", "нет"):

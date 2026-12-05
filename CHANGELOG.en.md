@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## [Unreleased]
 
+### Added
+
+- `tools/telemetry-worker`: a Cloudflare Worker relay for telemetry. The client
+  posts a batch to the worker, the worker checks size and `install` and calls
+  `repository_dispatch`, and the workflow stores events in a Gist. The GitHub
+  token stays in worker secrets, the client holds none. `GET /health` checks a
+  deployment, and the tests run without network (`npm test`).
+- `RB_TUI_TELEMETRY_ENDPOINT` overrides the send address for a single run, so a
+  custom relay can be tested before it becomes the default endpoint.
+
 ## [0.8.0] - 2026-12-05
 
 ### Fixed

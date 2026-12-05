@@ -8,6 +8,9 @@
 * `rb-tui --no-telemetry <команда>` - один запуск;
 * `telemetry_endpoint=` - собирать, но никуда не отправлять.
 
+Адрес можно перебить на один запуск: `RB_TUI_TELEMETRY_ENDPOINT=...`
+(удобно проверить свой релей до того, как адрес попадёт в настройки).
+
 В событии нет ключей, адресов шлюза, путей к файлам и текстов запросов:
 только версия, ОС, Python, имя команды или модели и числа замеров.
 """
@@ -28,6 +31,7 @@ ID_PATH = os.path.join(CACHE, "install-id")
 NOTICE_PATH = os.path.join(CACHE, "telemetry-notice")
 
 ENV_FLAG = "RB_TUI_TELEMETRY"
+ENDPOINT_ENV = "RB_TUI_TELEMETRY_ENDPOINT"
 OFF_WORDS = {"0", "false", "off", "no", "нет", "выкл"}
 
 MAX_EVENTS = 400       # очередь на диске, старое отбрасывается
@@ -56,6 +60,10 @@ def enabled(no_telemetry=False):
 
 
 def endpoint():
+    """Адрес отправки: окружение важнее настроек, чтобы проверить релей."""
+    env = (os.environ.get(ENDPOINT_ENV) or "").strip()
+    if env:
+        return env
     return (settings.value("telemetry_endpoint") or "").strip()
 
 
