@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ### Fixed
 
+- `--api-key` now requires `--path` when exporting an agent config: the key goes
+  only into the file, and the console shows the path instead. The secret no
+  longer ends up in the terminal, CI logs or shell history.
 - `rb-tui agent log N` accepts the positional line count promised by the
   changelog (previously only `--lines N` worked).
 - `rb-tui bench` no longer prints its header twice, and a zero TTS is shown as
