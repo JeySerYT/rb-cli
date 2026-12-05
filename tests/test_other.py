@@ -678,3 +678,31 @@ class ProbeBudgetTest(unittest.TestCase):
                 mock.patch.object(cli.guard, "commit") as commit:
             cli._run_probe_command(3, ["m"], handler, "a")
         commit.assert_not_called()
+
+
+class ProbeCycleSkipTest(unittest.TestCase):
+    def test_rate_limited_model_not_written_to_metrics(self):
+        results = [("m", "SKIP", None, None, 0.1, 0, "", "rate_limited")]
+        with mock.patch.object(commands.guard, "cooldown_status_line",
+                               return_value=None), \
+                mock.patch.object(commands.guard, "daily_remaining",
+                                  return_value=10), \
+                mock.patch.object(commands.guard, "clamp_budget",
+                                  side_effect=lambda b: b), \
+                mock.patch.object(commands.guard, "pick_targets",
+                                  return_value=["m"]), \
+                mock.patch.object(commands.guard, "commit") as commit, \
+                mock.patch.object(commands, "probe_all", return_value=results), \
+                mock.patch.object(commands, "load_metrics", return_value={}), \
+                mock.patch.object(commands, "record_metric") as record, \
+                mock.patch.object(commands, "save_metrics"), \
+                mock.patch.object(commands.debug, "warn"), \
+                mock.patch.object(commands.debug, "event"):
+            got, throttled = commands.run_probe_cycle("a", "k", ["m"],
+                                                      verbose=False)
+
+        self.assertEqual(got, results)
+        self.assertFalse(throttled)
+        record.assert_not_called()
+        # Бюджет списываем: запросы к API всё равно были.
+        commit.assert_called_once_with(1, ["m"])

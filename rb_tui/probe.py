@@ -31,6 +31,19 @@ THROTTLE_WORDS = (
     "probe detected",
 )
 
+# Явный детект зондирования: это блокировка ключа, а не лимит одной модели.
+# Такой ответ останавливает весь прогон и уводит пробы в cooldown.
+HARD_BLOCK_WORDS = (
+    "catalog_probe_detected",
+    "probe detected",
+    "temporarily blocked",
+)
+
+# Обычный rate limit: модель пробуем несколько раз, потом пропускаем.
+# Одна залипшая модель не должна валить проверку остальных.
+RATE_ATTEMPTS = 3
+RATE_PAUSE = 3.0
+
 PROBE_PROMPT = (
     "Расскажи о себе в пяти предложениях. Пиши связным текстом, "
     "без списков, заголовков и Markdown."
@@ -55,22 +68,43 @@ def is_throttle_error(msg):
     return any(w in low for w in THROTTLE_WORDS)
 
 
+def is_hard_block(msg):
+    """Похоже ли на детект зондирования: тогда останавливаем весь прогон."""
+    low = (msg or "").lower()
+    return any(w in low for w in HARD_BLOCK_WORDS)
+
+
 def probe_with_metrics(base, key, model, retries=1):
     """Тест доступности модели + замер TTFT, TTS, total_time, tokens.
 
-    Повторяем только транзиентные 5xx/таймауты. На защиту API не повторяем,
-    а сразу сообщаем наверх – иначе ретраи только усугубляют блокировку.
+    Транзиентные 5xx/таймауты повторяем. Явный детект зондирования отдаём
+    наверх сразу: это блокировка ключа. Обычный rate limit - не приговор
+    модели: пробуем её RATE_ATTEMPTS раз, а если не отпустило, возвращаем
+    SKIP, чтобы прогон проверил остальные модели.
     """
     retry_words = ("502", "503", "504", "timeout", "timed out", "overload", "busy")
-    for attempt in range(retries + 1):
+    attempt = 0
+    rate_tries = 0
+    while True:
         status, ttft, tts, tot, tokens, fp, msg = _probe_once(base, key, model)
-        if status in ("OK", "THROTTLE"):
+        if status == "OK":
             _telemetry_probe(model, status, ttft, tot, tokens)
             return status, ttft, tts, tot, tokens, fp, msg
+        if status == "THROTTLE":
+            if is_hard_block(msg):
+                _telemetry_probe(model, status, ttft, tot, tokens)
+                return status, ttft, tts, tot, tokens, fp, msg
+            rate_tries += 1
+            if rate_tries < RATE_ATTEMPTS:
+                time.sleep(RATE_PAUSE)
+                continue
+            _telemetry_probe(model, "SKIP", ttft, tot, tokens)
+            return "SKIP", None, None, tot, 0, "", msg
         low = msg.lower()
         retryable = status == "ERR" and any(w in low for w in retry_words)
         if retryable and attempt < retries:
-            time.sleep(2.0 * (attempt + 1))
+            attempt += 1
+            time.sleep(2.0 * attempt)
             continue
         _telemetry_probe(model, status, ttft, tot, tokens)
         return status, ttft, tts, tot, tokens, fp, msg
@@ -95,8 +129,10 @@ def probe_all(base, key, models, delay=None, budget=None, progress=False):
     - delay по умолчанию из guard.DEFAULT_DELAY (3 сек).
     - budget ограничивает число запросов за прогон; список моделей лучше
       готовить через guard.pick_targets().
-    - при первом детекте защиты выбрасывает ProbeThrottled с уже собранными
-      результатами, чтобы вызывающий не записал их как «мёртвые».
+    - при явном детекте зондирования выбрасывает ProbeThrottled с уже
+      собранными результатами, чтобы вызывающий не записал их как «мёртвые»;
+    - обычный rate limit даёт статус SKIP: модель пропускаем, прогон идёт
+      дальше.
     """
     import sys as _sys
 

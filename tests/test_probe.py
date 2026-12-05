@@ -52,6 +52,20 @@ class ProbeAllTest(unittest.TestCase):
         self.assertEqual(ctx.exception.msg, "catalog_probe_detected")
         self.assertEqual(calls, ["a", "b"])  # после детекта запросов не было
 
+    def test_skips_rate_limited_model_and_continues(self):
+        def fake(base, key, model):
+            if model == "a":
+                return "SKIP", None, None, 0.1, 0, "", "rate_limited"
+            return OK
+
+        with mock.patch.object(probe, "probe_with_metrics", fake), \
+                mock.patch.object(probe.time, "sleep", lambda *_: None):
+            results = probe.probe_all("x", "k", ["a", "b"], delay=0)
+
+        self.assertEqual([r[0] for r in results], ["a", "b"])
+        self.assertEqual(results[0][1], "SKIP")
+        self.assertEqual(results[1][1], "OK")
+
     def test_budget_limits_number_of_probes(self):
         calls = []
 
@@ -111,12 +125,32 @@ class ProbeWithMetricsTest(unittest.TestCase):
 
     def test_throttle_is_recorded_without_error_text(self):
         with mock.patch.object(probe, "_probe_once", return_value=(
-                "THROTTLE", None, None, 0.1, 0, "", "secret-blocked")):
+                "THROTTLE", None, None, 0.1, 0, "",
+                "catalog_probe_detected secret-blocked")):
             probe.probe_with_metrics("x", "k", "m")
         with io.open(telemetry.PATH, encoding="utf-8") as f:
             text = f.read()
         self.assertIn("THROTTLE", text)
         self.assertNotIn("secret-blocked", text)
+
+    def test_rate_limit_is_retried_then_skipped(self):
+        limited = ("THROTTLE", None, None, 0.1, 0, "", "rate_limited")
+        with mock.patch.object(probe, "_probe_once", return_value=limited) as once, \
+                mock.patch.object(probe.time, "sleep", lambda *_: None):
+            result = probe.probe_with_metrics("x", "k", "m")
+        self.assertEqual(result[0], "SKIP")
+        self.assertEqual(once.call_count, probe.RATE_ATTEMPTS)
+
+    def test_rate_limit_recovers_on_retry(self):
+        sequence = [
+            ("THROTTLE", None, None, 0.1, 0, "", "rate_limited"),
+            OK,
+        ]
+        with mock.patch.object(probe, "_probe_once", side_effect=sequence) as once, \
+                mock.patch.object(probe.time, "sleep", lambda *_: None):
+            result = probe.probe_with_metrics("x", "k", "m")
+        self.assertEqual(result[0], "OK")
+        self.assertEqual(once.call_count, 2)
 
     def test_retries_transient_error(self):
         sequence = [

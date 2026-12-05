@@ -270,6 +270,41 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
     return True, bak or "бэкапы выключены"
 
 
+def normalize_names():
+    """Переписать имена моделей reformboss на человеческие. (ok, msg)."""
+    raw = read_raw()
+    span = find_models_span(raw)
+    if not span:
+        return False, "не нашёл блок models в конфиге"
+    open_idx, close_idx = span
+    before, block, after = raw[:open_idx + 1], raw[open_idx + 1:close_idx], raw[close_idx:]
+    _, _, current = load_config()
+    changed = 0
+    for mid in current:
+        pretty = pretty_name(mid)
+        entry_span = _entry_span(block, mid)
+        if not entry_span:
+            continue
+        start, end = entry_span
+        entry = block[start:end]
+        new_entry, replaced = re.subn(
+            r'("name"\s*:\s*)"[^"]*"',
+            lambda m: m.group(1) + json.dumps(pretty, ensure_ascii=False),
+            entry, count=1,
+        )
+        if replaced and new_entry != entry:
+            block = block[:start] + new_entry + block[end:]
+            changed += 1
+    if not changed:
+        return True, "имена уже в порядке"
+    new_raw = before + block + after
+    if not parse_ok(new_raw):
+        return False, "правка сломала JSON, откат (файл не тронут)"
+    bak = backup_config()
+    atomic_write(utils.CONFIG, new_raw)
+    return True, f"обновлено имён: {changed}, бэкап: {bak or 'выключены'}"
+
+
 def append_log(lines):
     raw = read_raw()
     span = find_models_span(raw)

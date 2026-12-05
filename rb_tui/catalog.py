@@ -1,5 +1,6 @@
 from rb_tui import debug, ide
 from rb_tui.api import fetch_catalog
+from rb_tui.utils import pretty_name
 
 SOURCES = ("auto", "api", "ide")
 
@@ -44,7 +45,7 @@ def fetch(source="auto", base=None, key=None, ide_cache=None):
     details = [
         {
             "id": mid,
-            "name": mid,
+            "name": pretty_name(mid),
             "provider": owned.get(mid, "unknown"),
             "context_window": None,
             "max_tokens": None,

@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-05
+
 ### Fixed
 
 - `--api-key` now requires `--path` when exporting an agent config: the key goes
@@ -14,6 +16,12 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   changelog (previously only `--lines N` worked).
 - `rb-tui bench` no longer prints its header twice, and a zero TTS is shown as
   `0.0s` instead of `-s`.
+- A plain rate limit (`429`, `rate_limited`, `quota`) no longer aborts the whole
+  `test`/`probe`/`agent` run on the first model: the model is retried 3 times,
+  then skipped as `ЛИМИТ`, and the run continues. The 15-minute pause is still
+  set only by an explicit probe detection (`catalog_probe_detected`,
+  `probe detected`, `temporarily blocked`). A rate-limit skip is not written to
+  metrics, so a model does not become "dead" because of key limits.
 - Command parsing now works on Python 3.10–3.14: Python 3.10 passed positional
   `default=SUPPRESS` values into `type()`, while Python 3.14 removed the private
   `HelpFormatter._format_actions_usage` method.
@@ -27,6 +35,12 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   `--dead-only` keeps unstable ones, `-y` skips the question; without `-y` in a
   non-interactive session nothing is written and the exit code is 1. Models
   without measurements and other providers are left alone.
+- Human model names: new `sync`/`setup` entries are written as `GLM 5.3`,
+  `Kimi K3`, `Claude Haiku 5.5`, `Liquid LFM 3 1.7B Free` instead of
+  `Atr Glm 5 3`. The `atr-` prefix is dropped, dotted versions stay intact, and
+  known brands and acronyms keep their own casing.
+- `rb-tui config normalize-names` rewrites the names of models already in the
+  ReformBoss config, makes a backup and leaves other providers alone.
 - Consent-based telemetry: a local queue in `CACHE/telemetry.jsonl` (version,
   OS, command or model name, TTFT/TPS/elapsed/tokens - no keys, URLs or file
   paths). Nothing is sent until `telemetry_endpoint` is set. Four off switches:

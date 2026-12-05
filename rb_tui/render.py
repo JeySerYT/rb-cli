@@ -234,6 +234,8 @@ def print_test_table(results, metrics=None):
             badge = g("OK")
         elif status == "ERR":
             badge = r("ERR")
+        elif status == "SKIP":
+            badge = y("ЛИМИТ")
         else:
             badge = y("НЕТ")
 
