@@ -1,0 +1,13 @@
+name = "rb-tui-telemetry"
+main = "src/index.js"
+compatibility_date = "2026-12-05"
+
+# Репозиторий, куда уходит repository_dispatch с пакетом событий.
+# Воркфлоу .github/workflows/telemetry.yml принимает событие telemetry
+# и складывает данные в Gist.
+[vars]
+GH_REPO = "JeySerYT/rb-cli"
+
+# Секреты задаются командами (в файле их нет):
+#   npx wrangler secret put GH_TOKEN   # PAT с правом repo (repository_dispatch)
+#   npx wrangler secret put GH_REPO    # если репозиторий другой

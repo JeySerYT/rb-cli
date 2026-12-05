@@ -84,6 +84,20 @@ jobs:
           rb-tui serve --help > /dev/null
           rb-tui agent --help > /dev/null
 
+  telemetry-worker:
+    # Релей для телеметрии: Cloudflare Worker, проверяется без сети.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/telemetry-worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: node --test
+        run: npm test
+
   rust:
     # Крейт не входит в релизную сборку, но лежит в репозитории: без проверки
     # протухшие зависимости (и Dependabot-алерты) замечаются с опозданием.
