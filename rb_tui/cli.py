@@ -27,7 +27,7 @@ from rb_tui.render import (
     print_top, print_trend, render_report,
 )
 from rb_tui.sync import (
-    auto_cleanup, auto_rollback, auto_sync, load_catalog_owned,
+    auto_cleanup, auto_rollback, auto_sync, hide_failed, load_catalog_owned,
     load_prev_catalog, log_auto, save_catalog,
 )
 from rb_tui.utils import bold, dim, g, prune_backups, r, set_tag, y
@@ -1346,6 +1346,10 @@ def main(argv=None):
             print(f"  {g(f'✅ {ok_count}/{len(results)} доступны')}, метрики сохранены")
         else:
             print(y("  метрики не обновлялись"))
+
+        hidden, _hmsg = hide_failed(results, new)
+        if hidden:
+            print(y(f"  скрыто сбойных новых моделей: {hidden}"))
 
         notify_new_models(new)
         notify_stable_to_dead(metrics)

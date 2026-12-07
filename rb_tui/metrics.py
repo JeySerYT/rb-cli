@@ -214,6 +214,25 @@ def weak_models(metrics, models=None, include_unstable=False):
     return sorted(found, key=lambda pair: (pair[1] != "dead", pair[0]))
 
 
+def recently_dead(metrics, model_id, days=7):
+    """Модель недавно падала и ещё не перепроверялась: не добавлять в конфиг.
+
+    Один провал через неделю снова даёт шанс: шлюз мог починить канал, а
+    metrics хранят историю дольше. Явный `probe-model` обновляет запись сразу.
+    """
+    if model_status(metrics, model_id) != "dead":
+        return False
+    hist = metrics.get(model_id) or []
+    if not hist:
+        return False
+    try:
+        last = _parse_ts(hist[-1].get("ts"))
+    except (ValueError, TypeError):
+        return False
+    age_days = (datetime.now(last.tzinfo) - last).total_seconds() / 86400
+    return age_days <= max(0, days)
+
+
 def avg_ttft(metrics, model_id):
     """Средний TTFT среди успешных запросов."""
     hist = metrics.get(model_id, [])

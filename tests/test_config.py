@@ -45,9 +45,13 @@ class PrettyNameTest(unittest.TestCase):
 
     def test_versions_keep_dots(self):
         self.assertEqual(utils.pretty_name("swe-2.1"), "Swe 2.1")
+        self.assertEqual(utils.pretty_name("deepseek-v4-1-flash"),
+                         "DeepSeek V4.1 Flash")
         self.assertEqual(utils.pretty_name("qwen3.8-flash"), "Qwen 3.8 Flash")
         self.assertEqual(utils.pretty_name("claude-haiku-5-5"),
                          "Claude Haiku 5.5")
+        # Размер модели не склеивается с версией: 9b - одно слово.
+        self.assertEqual(utils.pretty_name("glm-4-9b"), "GLM 4 9B")
 
     def test_brands_sizes_and_paths(self):
         self.assertEqual(utils.pretty_name("DeepSeek-V4-Flash"),
@@ -180,6 +184,32 @@ class ConfigTest(unittest.TestCase):
         ok, msg = config.apply_edits([], [], [], "22.11.2026")
         self.assertFalse(ok)
         self.assertIn("нечего", msg)
+
+    def test_apply_edits_rewrites_stale_model_refs(self):
+        raw = (BASE % self.key.replace("\\", "\\\\")).replace(
+            "{\n  // чужой",
+            '{\n  "model": "reformboss/gone",\n'
+            '  "small_model": "deepseek-v4-pro",\n  // чужой',
+        )
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(raw)
+        ok, msg = config.apply_edits(
+            [], [], [], "22.11.2026", refs=(["beta"], "beta"),
+        )
+        self.assertTrue(ok, msg)
+        data = self.parsed()
+        self.assertEqual(data["model"], "reformboss/beta")
+        self.assertEqual(data["small_model"], "beta")
+
+    def test_config_check_flags_dead_model_ref(self):
+        raw = (BASE % self.key.replace("\\", "\\\\")).replace(
+            "{\n  // чужой",
+            '{\n  "model": "reformboss/gone",\n  // чужой',
+        )
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(raw)
+        issues = config.config_check()
+        self.assertTrue(any("model" in i and "gone" in i for i in issues))
 
     def test_config_check_flags_missing_key_file(self):
         os.unlink(self.key)

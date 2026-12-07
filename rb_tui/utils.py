@@ -200,8 +200,10 @@ def pretty_name(mid):
     parts = []
     for word in words:
         pretty = _model_word(word)
-        # claude-haiku-5-5 -> Claude Haiku 5.5: две цифры через дефис - версия.
-        if (parts and re.fullmatch(r"\d", parts[-1])
+        # claude-haiku-5-5 -> Claude Haiku 5.5, deepseek-v4-1-flash -> V4.1:
+        # цифра через дефис после версии продолжает точку. Размер (8b, 9b)
+        # сюда не попадает: он приходит одним словом, а не одной цифрой.
+        if (parts and parts[-1][-1:].isdigit()
                 and re.fullmatch(r"\d", pretty)):
             parts[-1] += "." + pretty
         else:

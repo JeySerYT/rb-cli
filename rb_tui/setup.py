@@ -22,7 +22,9 @@ KEY_ENVS = (
 )
 DEFAULT_BASE = "https://api.reformboss.com/v1"
 # Предпочтительный порядок основной модели: сначала разумные дефолты шлюза.
-PRIMARY_PREFS = ("deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-1-flash")
+PRIMARY_PREFS = ("deepseek-v4-1-flash", "deepseek-v4-flash", "deepseek-v4-pro")
+# V2-пакет провайдера живёт рядом с рендером, чтобы не дублировать строку.
+OPENCODE_PACKAGE = agents.OPENCODE_PACKAGE
 
 
 def resolve_key(explicit=None, env=None, settings=None):
@@ -271,7 +273,13 @@ def _fix_model_refs(text, live, primary):
             continue
         if not isinstance(value, str):
             continue
-        model_id = value.split("/", 1)[1] if "/" in value else value
+        if "/" in value:
+            provider_id, model_id = value.split("/", 1)
+            if provider_id != "reformboss":
+                # Чужого провайдера не трогаем: его модели не в нашем каталоге.
+                continue
+        else:
+            model_id = value
         if model_id in live:
             continue
         fixed = "reformboss/" + primary if "/" in value else primary
@@ -299,8 +307,20 @@ def merge_provider(raw, base, key, details):
         "models": {model["id"]: {"name": model["name"]} for model in details},
     }
     container = _container_key(members)
+    exists = container is not None
     if container is None:
-        container = "provider"
+        # Новый конфиг - сразу в формате OpenCode V2: providers + package.
+        # Старый ключ provider оставляем пользователям как есть, чтобы не
+        # переписывать чужой рабочий файл без спроса.
+        container = "providers"
+    if container == "providers":
+        # package и name есть только у V2; в устаревшем provider это мусор.
+        provider_obj = {
+            "name": "ReformBoss",
+            "package": OPENCODE_PACKAGE,
+            **provider_obj,
+        }
+    if not exists:
         block = json.dumps(
             {container: {"reformboss": provider_obj}}, indent=2, ensure_ascii=False,
         )
@@ -321,6 +341,9 @@ def merge_provider(raw, base, key, details):
             existing = json.loads(utils.strip_jsonc(text[start:end]))
             if not isinstance(existing, dict):
                 existing = {}
+            if container == "providers":
+                existing.setdefault("name", "ReformBoss")
+                existing.setdefault("package", OPENCODE_PACKAGE)
             existing["settings"] = {"baseURL": base, "apiKey": key}
             existing["models"] = {model["id"]: {"name": model["name"]} for model in details}
             options = existing.get("options")
@@ -451,8 +474,10 @@ def install_opencode(details, base, key, dry_run=False, env=None, home=None):
     if not os.path.isfile(path):
         payload = {
             "$schema": "https://opencode.ai/config.json",
-            "provider": {
+            "providers": {
                 "reformboss": {
+                    "name": "ReformBoss",
+                    "package": OPENCODE_PACKAGE,
                     "settings": {"baseURL": base, "apiKey": key},
                     "models": {m["id"]: {"name": m["name"]} for m in details},
                 },

@@ -193,13 +193,23 @@ def indent_of_entry(raw, open_idx):
     return m.group(1) if m else " " * 8
 
 
-def apply_edits(adds, comment_out, deletes, note_date, note="нет в каталоге с"):
+def apply_edits(adds, comment_out, deletes, note_date, note="нет в каталоге с",
+                refs=None):
     """(ok, сообщение). Построчные правки, комментарии сохраняются.
 
     note - причина в комментарии рядом с моделью: по умолчанию «нет в каталоге
     с DATE», для нестабильных моделей передают свою.
+    refs - `(живые модели, основная)`: заодно перевесить `model`/`small_model`,
+    если они указывают на пропавшую модель.
     """
     raw = read_raw()
+    refs_changed = False
+    if refs:
+        from rb_tui.setup import _fix_model_refs
+        live, primary = refs
+        fixed = _fix_model_refs(raw, set(live), primary)
+        refs_changed = fixed != raw
+        raw = fixed
     span = find_models_span(raw)
     if not span:
         return False, "не нашёл блок models в конфиге"
@@ -207,7 +217,7 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
     before, block, after = raw[:open_idx + 1], raw[open_idx + 1:close_idx], raw[close_idx:]
     _, _, current = load_config()
     has_entries = len(current) > 0
-    changed = False
+    models_changed = False
 
     if adds:
         ind = indent_of_entry(raw, open_idx)
@@ -216,7 +226,7 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
             comma = "," if (has_entries or k < len(adds) - 1) else ""
             lines.append(f'\n{ind}"{mid}": {{ "name": "{pretty_name(mid)}" }}{comma}')
         block = "".join(lines) + block
-        changed = True
+        models_changed = True
 
     for mid in comment_out:
         span = _entry_span(block, mid)
@@ -239,7 +249,7 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
         if comma is not None:
             c = comma + delta
             block = block[:c] + block[c + 1:]
-        changed = True
+        models_changed = True
 
     for mid in deletes:
         span = _entry_span(block, mid)
@@ -248,9 +258,9 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
         start, end = span
         _comma, tail_end = _entry_tail(block, end)
         block = block[:start] + block[tail_end:]
-        changed = True
+        models_changed = True
 
-    if changed and (comment_out or deletes):
+    if models_changed and (comment_out or deletes):
         active = [m for m in re.finditer(r'^\s*"[^"]+"\s*:.*$', block, re.M)
                   if not m.group(0).lstrip().startswith("//")]
         if active:
@@ -258,7 +268,7 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
             fixed = re.sub(r',\s*$', "", last.group(0))
             block = block[:last.start()] + fixed + block[last.end():]
 
-    if not changed:
+    if not (models_changed or refs_changed):
         return False, "нечего менять"
 
     new_raw = before + block + after
@@ -424,6 +434,39 @@ def config_check():
     elif not re.match(r"^https?://", str(base)):
         issues.append(f"⚠ baseURL не похож на URL: {base}")
 
+    catalog = []
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            catalog = json.load(f).get("models") or []
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        from rb_tui import debug
+        debug.warn("config", "сверка с последним каталогом не удалась", error=str(e))
+
+    for key in ("model", "small_model"):
+        ref = data.get(key)
+        if ref is None:
+            continue
+        if not isinstance(ref, str) or not ref.strip():
+            issues.append(f"⚠ {key} должен быть строкой provider/model")
+            continue
+        provider_id, slash, model_id = ref.partition("/")
+        if not slash:
+            model_id = provider_id
+        elif provider_id != "reformboss":
+            continue
+        if model_id not in models:
+            issues.append(
+                f"❌ {key} ссылается на '{model_id}', которой нет "
+                f"в reformboss.models"
+            )
+        elif catalog and model_id not in catalog:
+            issues.append(
+                f"⚠ {key}: '{model_id}' нет в последнем каталоге "
+                f"(мог устареть)"
+            )
+
     for mid, val in models.items():
         if not isinstance(val, dict):
             issues.append(f"⚠ Модель '{mid}' должна быть объектом")
@@ -433,20 +476,14 @@ def config_check():
         elif not str(val.get("name", "")).strip():
             issues.append(f"⚠ Модель '{mid}' с пустым name")
 
-    try:
-        with open(STATE, encoding="utf-8") as f:
-            catalog = json.load(f).get("models") or []
-        if catalog:
-            absent = [m for m in models if m not in catalog]
-            if absent:
-                issues.append(
-                    f"⚠ {len(absent)} моделей из конфига нет в последнем каталоге "
-                    f"(мог устареть): {', '.join(absent[:5])}"
-                    + (" …" if len(absent) > 5 else "")
-                )
-    except Exception as e:
-        from rb_tui import debug
-        debug.warn("config", "сверка с последним каталогом не удалась", error=str(e))
+    if catalog:
+        absent = [m for m in models if m not in catalog]
+        if absent:
+            issues.append(
+                f"⚠ {len(absent)} моделей из конфига нет в последнем каталоге "
+                f"(мог устареть): {', '.join(absent[:5])}"
+                + (" …" if len(absent) > 5 else "")
+            )
 
     if not issues:
         issues.append("✅ Конфиг в порядке")

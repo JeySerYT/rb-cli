@@ -441,15 +441,18 @@ class InsertMemberTest(unittest.TestCase):
 
 
 class MergeProviderTest(unittest.TestCase):
-    def test_new_config_gets_provider(self):
+    def test_new_config_gets_v2_provider(self):
         out, primary = setup.merge_provider("{}", "https://x/v1", "k", DETAILS)
         data = _json(out)
-        self.assertEqual(primary, "deepseek-v4-pro")
+        self.assertEqual(primary, "deepseek-v4-flash")
+        prov = data["providers"]["reformboss"]
         self.assertEqual(
-            sorted(data["provider"]["reformboss"]["models"]),
+            sorted(prov["models"]),
             ["deepseek-v4-flash", "deepseek-v4-pro"],
         )
-        self.assertEqual(data["provider"]["reformboss"]["settings"]["apiKey"], "k")
+        self.assertEqual(prov["settings"]["apiKey"], "k")
+        self.assertEqual(prov["package"], setup.OPENCODE_PACKAGE)
+        self.assertEqual(prov["name"], "ReformBoss")
 
     def test_existing_provider_is_replaced_not_duplicated(self):
         raw = json.dumps({
@@ -491,6 +494,25 @@ class MergeProviderTest(unittest.TestCase):
         raw = json.dumps({"provider": {}, "model": "reformboss/deepseek-v4-flash"})
         out, _primary = setup.merge_provider(raw, "https://x/v1", "k", DETAILS)
         self.assertEqual(_json(out)["model"], "reformboss/deepseek-v4-flash")
+
+    def test_foreign_provider_ref_is_kept(self):
+        raw = json.dumps({"provider": {}, "model": "other/some-model"})
+        out, _primary = setup.merge_provider(raw, "https://x/v1", "k", DETAILS)
+        self.assertEqual(_json(out)["model"], "other/some-model")
+
+    def test_existing_v2_provider_gains_package(self):
+        raw = json.dumps({"providers": {"reformboss": {"models": {}}}})
+        out, _primary = setup.merge_provider(raw, "https://x/v1", "k", DETAILS)
+        prov = _json(out)["providers"]["reformboss"]
+        self.assertEqual(prov["package"], setup.OPENCODE_PACKAGE)
+        self.assertEqual(prov["name"], "ReformBoss")
+
+    def test_existing_legacy_provider_stays_legacy(self):
+        raw = json.dumps({"provider": {"reformboss": {"models": {}}}})
+        out, _primary = setup.merge_provider(raw, "https://x/v1", "k", DETAILS)
+        prov = _json(out)["provider"]["reformboss"]
+        self.assertNotIn("package", prov)
+        self.assertNotIn("providers", _json(out))
 
     def test_broken_json_raises(self):
         with self.assertRaises(ValueError):
@@ -579,7 +601,7 @@ class InstallersTest(unittest.TestCase):
         self.assertTrue(os.path.isfile(path))
         self.assertIn("OK", "\n".join(lines))
         data = _json(_read(path))
-        self.assertEqual(data["model"], "reformboss/deepseek-v4-pro")
+        self.assertEqual(data["model"], "reformboss/deepseek-v4-flash")
 
     def test_opencode_updates_existing(self):
         path = os.path.join(self.home, "opencode.json")

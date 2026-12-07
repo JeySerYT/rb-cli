@@ -8,7 +8,7 @@ from rb_tui.utils import (
     backup_config, prune_backups, parse_ok, atomic_write, atomic_copy,
     backup_prefix,
 )
-from rb_tui.config import apply_edits
+from rb_tui.config import apply_edits, read_raw
 
 
 def load_prev_catalog():
@@ -103,6 +103,40 @@ def _missing_days(item, today):
     return (today - since).days
 
 
+def known_dead(models, days=7):
+    """Модели, которые недавно падали: не добавлять их повторно каждый sync."""
+    from rb_tui.metrics import load_metrics, recently_dead
+
+    metrics = load_metrics()
+    return [mid for mid in models if recently_dead(metrics, mid, days=days)]
+
+
+def hide_failed(results, candidates, note_date=None):
+    """Закомментировать новые модели, которые не ответили на пробе.
+
+    results - кортежи probe_all: (model, status, ...). SKIP/THROTTLE не трогаем:
+    это лимит ключа, а не приговор модели. Возвращает (сколько скрыто, сообщение).
+    """
+    candidates = set(candidates or [])
+    failed = sorted({
+        item[0] for item in results or []
+        if item and item[0] in candidates and len(item) > 1
+        and item[1] in ("ERR", "NO")
+    })
+    if not failed:
+        return 0, "новых сбоев нет"
+    date = note_date or datetime.now().strftime("%d.%m.%Y")
+    ok, msg = apply_edits(adds=[], comment_out=failed, deletes=[], note_date=date,
+                          note="не отвечает с")
+    if not ok:
+        if msg == "нечего менять":
+            return 0, msg
+        log_auto(f"sync: не удалось скрыть сбойные модели: {msg}")
+        return 0, msg
+    log_auto(f"sync: скрыто сбойных={len(failed)}: " + ", ".join(failed))
+    return len(failed), msg
+
+
 def auto_sync(new, gone, live, source_meta=None):
     """Привести конфиг к каталогу. Возвращает True, если правки не сорвались.
 
@@ -120,6 +154,12 @@ def auto_sync(new, gone, live, source_meta=None):
         log_auto(f"sync: IDE-кеш устарел ({hours} ч), правки пропущены "
                  f"(каталог={len(live)})")
         return True
+
+    skip = set(known_dead(new))
+    if skip:
+        new = [mid for mid in new if mid not in skip]
+        log_auto(f"sync: пропущено недавно мёртвых={len(skip)}: "
+                 + ", ".join(sorted(skip)))
 
     missing = load_missing()
     today_date = datetime.now().date()
@@ -152,7 +192,20 @@ def auto_sync(new, gone, live, source_meta=None):
             except ValueError as e:
                 debug.warn("sync", "нечитаемый счётчик запусков модели", model=mid, error=str(e))
 
-    if not new and not to_prune:
+    refs = None
+    stale_refs = False
+    if live:
+        from rb_tui.setup import _fix_model_refs, primary_model
+        refs = (live, primary_model(live))
+        try:
+            current = read_raw()
+        except OSError as e:
+            debug.warn("sync", "не прочитал конфиг для сверки model", error=str(e))
+            current = None
+        if current is not None:
+            stale_refs = _fix_model_refs(current, set(live), refs[1]) != current
+
+    if not new and not to_prune and not stale_refs:
         save_missing(missing)
         auto_cleanup()
         tail = f", пропало={len(gone)} (ждут {prune_days} дн)" if gone else ""
@@ -160,7 +213,8 @@ def auto_sync(new, gone, live, source_meta=None):
         return True
 
     date = datetime.now().strftime("%d.%m.%Y")
-    ok, msg = apply_edits(adds=new, comment_out=to_prune, deletes=[], note_date=date)
+    ok, msg = apply_edits(adds=new, comment_out=to_prune, deletes=[], note_date=date,
+                          refs=refs)
     if ok:
         # Счётчики сохраняем только после успешной правки: иначе неудачный
         # прогон приближает удаление моделей, которые никуда не пропадали.
