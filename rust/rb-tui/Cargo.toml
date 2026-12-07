@@ -1,0 +1,25 @@
+[package]
+name = "rb-tui"
+version = "0.8.0"
+edition = "2021"
+rust-version = "1.79"
+description = "ReformBoss model catalog tool for OpenCode (Rust rewrite)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "rb_tui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rb-tui"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive", "wrap_help"] }
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"

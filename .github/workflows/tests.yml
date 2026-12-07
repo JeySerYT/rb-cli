@@ -99,12 +99,20 @@ jobs:
         run: npm test
 
   rust:
-    # Крейт не входит в релизную сборку, но лежит в репозитории: без проверки
+    # Крейты не входят в релизную сборку, но лежат в репозитории: без проверки
     # протухшие зависимости (и Dependabot-алерты) замечаются с опозданием.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - name: cargo check
+        with:
+          components: rustfmt
+      - name: cargo check (accelerator)
         working-directory: rust/rb_tui_rs
         run: cargo check --locked
+      - name: cargo test (core)
+        working-directory: rust/rb-tui
+        run: cargo test --locked
+      - name: cargo fmt (core)
+        working-directory: rust/rb-tui
+        run: cargo fmt --check

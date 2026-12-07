@@ -14,6 +14,10 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   deployment, and the tests run without network (`npm test`).
 - `RB_TUI_TELEMETRY_ENDPOINT` overrides the send address for a single run, so a
   custom relay can be tested before it becomes the default endpoint.
+- A Rust core in `rust/rb-tui`: `version`, `config check`, `config settings` and
+  `config normalize-names`. Config and cache paths, JSONC parsing, atomic
+  writes, backups and settings are ported. Tests compare `pretty_name` and
+  config edits with the Python behaviour; Python remains the reference for now.
 
 ## [0.8.0] - 2026-12-05
 
