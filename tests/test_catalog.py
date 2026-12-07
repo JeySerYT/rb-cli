@@ -1,6 +1,7 @@
 from rb_tui import agents
 from rb_tui import catalog
 from rb_tui import ide
+from rb_tui import metrics
 from rb_tui import settings
 from rb_tui import sync, utils
 from unittest import mock
@@ -400,6 +401,8 @@ class OpenCodeTest(unittest.TestCase):
     def test_fragment_matches_config_shape(self):
         payload = json.loads(agents.render("opencode", DETAILS, BASE))
         provider = payload["providers"]["reformboss"]
+        self.assertEqual(provider["package"], agents.OPENCODE_PACKAGE)
+        self.assertEqual(provider["name"], "ReformBoss")
         self.assertEqual(provider["settings"]["baseURL"], BASE)
         self.assertEqual(provider["settings"]["apiKey"], "{env:REFORMBOSS_API_KEY}")
         self.assertEqual(
@@ -543,6 +546,8 @@ class SyncTest(unittest.TestCase):
             mock.patch.object(sync, "STATE", self.state),
             mock.patch.object(sync, "MISSING", self.missing),
             mock.patch.object(sync, "LOG", self.log),
+            mock.patch.object(metrics, "METRICS_HISTORY",
+                              os.path.join(self.tmp.name, "metrics.json")),
             mock.patch.object(sync, "apply_edits", return_value=(True, "bak")),
             mock.patch.object(sync, "log_auto"),
             # auto_sync вызывает auto_cleanup: без этих двух патчей тесты
@@ -567,6 +572,37 @@ class SyncTest(unittest.TestCase):
         sync.apply_edits.assert_called_once()
         kwargs = sync.apply_edits.call_args.kwargs
         self.assertEqual(kwargs["adds"], ["new"])
+
+    def test_recently_dead_new_models_are_skipped(self):
+        with mock.patch.object(sync, "known_dead", return_value=["dead"]):
+            sync.auto_sync(["dead", "new"], [], ["dead", "new"])
+        kwargs = sync.apply_edits.call_args.kwargs
+        self.assertEqual(kwargs["adds"], ["new"])
+
+    def test_stale_model_ref_is_fixed_on_quiet_sync(self):
+        with open(utils.CONFIG, "w", encoding="utf-8") as f:
+            f.write(
+                '{"provider": {"reformboss": {"models": {"gone": {}}}},'
+                ' "model": "reformboss/gone"}'
+            )
+        sync.auto_sync([], [], ["live-model"])
+        sync.apply_edits.assert_called_once()
+        kwargs = sync.apply_edits.call_args.kwargs
+        self.assertEqual(kwargs["adds"], [])
+        self.assertEqual(kwargs["refs"], (["live-model"], "live-model"))
+
+    def test_hide_failed_comments_only_new_hard_failures(self):
+        results = [
+            ("new-err", "ERR", None, None, 1.0, 0, "", "no_channel_for_model"),
+            ("new-no", "NO", None, None, 1.0, 0, "", "пустой стрим"),
+            ("new-skip", "SKIP", None, None, 1.0, 0, "", "rate_limit"),
+            ("old-err", "ERR", None, None, 1.0, 0, "", "boom"),
+        ]
+        hidden, _msg = sync.hide_failed(results, ["new-err", "new-no", "new-skip"])
+        self.assertEqual(hidden, 2)
+        kwargs = sync.apply_edits.call_args.kwargs
+        self.assertEqual(kwargs["comment_out"], ["new-err", "new-no"])
+        self.assertEqual(kwargs["note"], "не отвечает с")
 
     def test_missing_models_pruned_after_days(self):
         with open(self.missing, "w", encoding="utf-8") as f:

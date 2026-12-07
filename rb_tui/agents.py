@@ -3,6 +3,9 @@ import os
 
 from rb_tui.utils import atomic_write
 
+# V2-пакет провайдера: без него OpenCode угадывает протокол по имени.
+OPENCODE_PACKAGE = "@opencode/ai/providers/openai-compatible"
+
 # ключ → (подпись, расширение по умолчанию)
 TARGETS = {
     "opencode": ("OpenCode (opencode.json / opencode.jsonc)", ".json"),
@@ -96,6 +99,8 @@ def _yaml_string(value):
 
 def _render_opencode(models, base_url, api_key):
     provider = {
+        "name": "ReformBoss",
+        "package": OPENCODE_PACKAGE,
         "settings": {
             "baseURL": base_url,
             "apiKey": api_key,
