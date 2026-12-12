@@ -24,6 +24,11 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   the agent had been silently dead since December 4.
 - `rb-tui agent status` reports `agent.log` freshness: if the last cycle was
   more than 30 minutes ago it says the agent is silent and suggests a reinstall.
+- `update` no longer hangs on endless `ping` retries. The old `.cmd` looped
+  `move` over a locked exe up to 30 times without noticing the background agent
+  was holding it; agents running `rb-tui agent run` are now stopped before the
+  replace, and after 10 attempts the script writes an error to
+  `%TEMP%\rb-tui-update.log` and exits.
 
 ## [0.8.1] - 2026-12-12
 

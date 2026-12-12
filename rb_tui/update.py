@@ -305,11 +305,80 @@ def current_binary():
     return os.path.realpath(sys.executable)
 
 
+def _running_agents(target):
+    """PID процессов `rb-tui agent run`, держащих бинарник открытым.
+
+    Сам update из того же exe в список не попадает: его командная строка не
+    содержит `agent run`. Ошибки перечисления не мешают: список пуст, и мы
+    просто пробуем замену.
+    """
+    script = (
+        "$t = $env:RB_TUI_UPDATE_TARGET; "
+        "Get-CimInstance Win32_Process -Filter \"Name='rb-tui.exe'\" | "
+        "Where-Object { $_.CommandLine -match 'agent\\s+run' } | "
+        "Where-Object { $_.ExecutablePath -eq $t } | "
+        "ForEach-Object { $_.ProcessId }"
+    )
+    env = dict(os.environ)
+    env["RB_TUI_UPDATE_TARGET"] = target
+    exe = shutil.which("powershell") or shutil.which("pwsh")
+    if not exe:
+        return []
+    try:
+        out = subprocess.run(
+            [exe, "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        debug.warn("update", "не перечислил процессы агента", exc=e)
+        return []
+    pids = []
+    for line in (out.stdout or "").splitlines():
+        line = line.strip()
+        if line.isdigit():
+            pid = int(line)
+            if pid != os.getpid():
+                pids.append(pid)
+    return pids
+
+
+def _stop_agents(target, progress=print):
+    """Погасить фоновых агентов, иначе `move` на их exe не сработает.
+
+    Windows держит exe занятым, пока процесс жив. Без этого update крутил
+    `.cmd` в цикле ping и ждал впустую, а `.rb-tui-new-*` копился в bin.
+    """
+    pids = _running_agents(target)
+    if not pids:
+        return True
+    progress(f"  останавливаю агентов: {', '.join(str(p) for p in pids)}")
+    for pid in pids:
+        try:
+            subprocess.run(["taskkill", "/f", "/pid", str(pid)],
+                           capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError) as e:
+            debug.warn("update", f"не остановил агент {pid}", exc=e)
+    time.sleep(1.5)
+    left = _running_agents(target)
+    if left:
+        raise UpdateError(
+            "агент не остановился: " + ", ".join(str(p) for p in left)
+            + " (закрой его вручную и повтори update)"
+        )
+    return True
+
+
 def _schedule_windows_replace(staged, target):
-    """Заменить файл после выхода процесса: Windows не даёт перезаписать exe."""
+    """Заменить файл после выхода процесса: Windows не даёт перезаписать exe.
+
+    Агент останавливается до этого, так что скрипт делает один проход, а не
+    крутится в ping до таймаута. Ошибка замены не глотается: при неудаче
+    скрипт пишет в %TEMP%\\rb-tui-update.log и не удаляет ни себя, ни staged.
+    """
     script = os.path.join(
         tempfile.gettempdir(), f"rb-tui-update-{os.getpid()}.cmd",
     )
+    log = os.path.join(tempfile.gettempdir(), "rb-tui-update.log")
     lines = [
         "@echo off",
         'set "src=%~1"',
@@ -320,9 +389,12 @@ def _schedule_windows_replace(staged, target):
         'move /Y "%src%" "%dst%" >nul 2>&1',
         "if not errorlevel 1 goto done",
         "set /a tries+=1",
-        "if %tries% geq 30 goto done",
+        "if %tries% geq 10 goto failed",
         "ping -n 2 127.0.0.1 >nul",
         "goto retry",
+        ":failed",
+        f'>>"{log}" echo %DATE% %TIME% replace failed: "%src%" -^> "%dst%"',
+        "exit /b 1",
         ":done",
         'del "%~f0" >nul 2>&1',
     ]
@@ -364,6 +436,7 @@ def _install(temp_binary, target):
                 f"{(check.stderr or check.stdout).strip()[:200]}"
             )
         if sys.platform.startswith("win"):
+            _stop_agents(target)
             _schedule_windows_replace(staged, target)
             keep_staged = True
         else:
