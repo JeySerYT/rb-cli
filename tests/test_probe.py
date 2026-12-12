@@ -671,6 +671,31 @@ class AlertsTest(unittest.TestCase):
             alerts.notify_anomalies(data)
         self.assertEqual(notify.call_count, 1)
 
+    def test_notify_changes_batches_everything_into_one_toast(self):
+        data = {"m": [
+            ok_entry(ttft=1.0), ok_entry(ttft=1.0),
+            ok_entry(ttft=1.0), ok_entry(ttft=5.0),
+        ]}
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts.notify_changes(["deepseek-v4.1-flash"], data)
+        self.assertEqual(notify.call_count, 1)
+        body = notify.call_args.args[1]
+        self.assertIn("+ deepseek-v4.1-flash", body)
+        self.assertIn("TTFT", body)
+
+    def test_new_models_are_not_repeated(self):
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts.notify_new_models(["a"])
+            alerts.notify_new_models(["a"])
+        self.assertEqual(notify.call_count, 1)
+
+    def test_digest_is_clipped(self):
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts._digest("t", [f"строка {n}" for n in range(20)])
+        body = notify.call_args.args[1]
+        self.assertLessEqual(len(body.splitlines()), alerts.MAX_DIGEST_LINES)
+        self.assertIn("и ещё", body)
+
     def test_webhook_formats_have_text(self):
         data = {"m": [ok_entry()]}
         for fmt in ("slack", "discord", "generic"):
@@ -772,6 +797,20 @@ class DesktopNotifyTest(unittest.TestCase):
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["RB_TUI_NOTIFY_TITLE"], "Заголовок")
         self.assertEqual(env["RB_TUI_NOTIFY_MESSAGE"], "Текст")
+        self.assertEqual(env["RB_TUI_NOTIFY_AUDIO"],
+                         '<audio silent="true"/>')
+
+    def test_windows_sound_is_opt_in(self):
+        with mock.patch.dict(alerts.os.environ, {"RB_TUI_NOTIFY_SOUND": "1"},
+                             clear=False), \
+                mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DELIVERED")) as run:
+            alerts._notify_windows("Заголовок", "Текст", "normal")
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["RB_TUI_NOTIFY_AUDIO"], "")
 
     def test_windows_reports_delivered(self):
         with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \

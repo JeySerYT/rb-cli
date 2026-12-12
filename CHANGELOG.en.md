@@ -3,6 +3,28 @@
 All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.8.2] - 2026-12-12
+
+### Fixed
+
+- Notifications no longer rattle in a burst. Previously every event in a cycle
+  (each new model, each dead model, each anomaly) was shown as a separate toast,
+  and Windows played a sound for each one. Now a whole `sync` cycle collapses
+  into a single toast: new models first, then dead models, then anomalies.
+  `notify_changes` replaces the three previous calls.
+- Toast sound is off by default (`<audio silent="true"/>`). Set
+  `RB_TUI_NOTIFY_SOUND=1` to bring it back.
+- New models are never re-announced: the `new:<id>` dedup key lives for 7 days,
+  so `--sync` on a catalog with no additions no longer repeats a toast every
+  five minutes.
+- Toast bodies are clipped to 8 lines, with the rest folded into a "... and N
+  more" line, because Windows does not show bodies taller than the screen.
+- Autostart now runs the installed `rb-tui` instead of a Python interpreter
+  path. The old `agent.vbs` pointed at a `uv` Python that no longer exists, and
+  the agent had been silently dead since December 4.
+- `rb-tui agent status` reports `agent.log` freshness: if the last cycle was
+  more than 30 minutes ago it says the agent is silent and suggests a reinstall.
+
 ## [0.8.1] - 2026-12-12
 
 ### Added
