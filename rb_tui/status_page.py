@@ -619,8 +619,12 @@ def _embedded_json(text):
 
 
 def _visible_text(text):
-    text = re.sub(r"<script\b.*?</script>", " ", text, flags=re.IGNORECASE | re.DOTALL)
-    text = re.sub(r"<style\b.*?</style>", " ", text, flags=re.IGNORECASE | re.DOTALL)
+    # Закрывающий тег может быть с пробелом или атрибутами (`</script foo>`):
+    # это разбор текста статуса, но лишний тег не должен протекать в проценты.
+    text = re.sub(r"<script\b.*?</script[^>]*>", " ", text,
+                  flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r"<style\b.*?</style[^>]*>", " ", text,
+                  flags=re.IGNORECASE | re.DOTALL)
     text = re.sub(r"<[^>]+>", " ", text)
     return " ".join(html.unescape(text).split())
 

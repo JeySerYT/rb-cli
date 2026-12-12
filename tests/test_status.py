@@ -91,6 +91,17 @@ class ParseJsonTest(unittest.TestCase):
 
 
 class ParseTextTest(unittest.TestCase):
+    def test_script_end_tag_with_attributes_is_stripped(self):
+        # Браузер принимает `</script foo="bar">` как закрывающий тег. Такой
+        # скрипт не должен попадать в видимый текст и подсовывать проценты.
+        text = (
+            "<script>var dead = 'qwen-max 0%';</script foo=\"bar\">"
+            "<p>qwen-max 99% operational</p>"
+        )
+        report = status_page.parse(text, ["qwen-max"])
+        self.assertEqual(report.models["qwen-max"].uptime, 99.0)
+        self.assertEqual(report.models["qwen-max"].state, "up")
+
     def test_table_rows_take_their_own_percent(self):
         text = """
         <table>
