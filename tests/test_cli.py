@@ -871,12 +871,23 @@ class AgentCommandTest(unittest.TestCase):
                                    "--probe-budget", "1"])
 
     def test_python_fallback_runs_module(self):
-        with mock.patch.object(schedule.shutil, "which", return_value=None), \
+        with mock.patch.object(schedule, "installed_binary", return_value=None), \
+                mock.patch.object(schedule.shutil, "which", return_value=None), \
                 mock.patch.object(schedule.sys, "frozen", False, create=True):
             cmd = schedule.agent_command(600, 2)
         self.assertEqual(cmd[1:3], ["-m", "rb_tui"])
         self.assertEqual(cmd[3:], ["agent", "run", "--every", "600",
                                    "--probe-budget", "2"])
+
+    def test_installed_binary_is_preferred_over_interpreter(self):
+        with mock.patch.object(
+                schedule, "installed_binary",
+                return_value=r"C:\Users\me\AppData\Local\rb-tui\bin\rb-tui.exe"), \
+                mock.patch.object(schedule.sys, "frozen", False, create=True):
+            cmd = schedule.agent_command(300, 1)
+        self.assertEqual(cmd[0], r"C:\Users\me\AppData\Local\rb-tui\bin\rb-tui.exe")
+        self.assertEqual(cmd[1:], ["agent", "run", "--every", "300",
+                                   "--probe-budget", "1"])
 
     def test_human_every(self):
         self.assertEqual(schedule.human_every(300), "5 мин")
@@ -922,6 +933,19 @@ class WindowsTaskTest(unittest.TestCase):
             ok, msg = schedule.status(system="win32")
         self.assertTrue(ok)
         self.assertIn("wscript.exe", msg)
+
+    def test_status_shows_stale_agent_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "agent.log")
+            with open(log, "w", encoding="utf-8") as f:
+                f.write("старый цикл\n")
+            os.utime(log, (1000000000, 1000000000))
+            with mock.patch.object(schedule, "AGENT_LOG", log), \
+                    mock.patch.object(schedule, "_registry_get",
+                                      return_value="wscript.exe agent.vbs"):
+                ok, msg = schedule.status(system="win32")
+        self.assertTrue(ok)
+        self.assertIn("молчит", msg)
 
     def test_uninstall_removes_run_key(self):
         with mock.patch.object(schedule, "_registry_delete", return_value=True), \

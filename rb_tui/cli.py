@@ -8,9 +8,8 @@ from rb_tui import (agents, catalog, console, crash, debug, guard, interactive,
                     paths, picker, status_page, utils)
 from rb_tui import commands
 from rb_tui.alerts import (
-    build_webhook_payload, console_alert, notify_anomalies, notify_hint,
-    notify_new_models, notify_stable_to_dead, send_webhook, test_notify,
-    webhook_format,
+    build_webhook_payload, console_alert, notify_changes, notify_hint,
+    send_webhook, test_notify, webhook_format,
 )
 from rb_tui.api import base_and_key
 from rb_tui.config import (config_check, diff_with_last_backup, load_config,
@@ -1399,7 +1398,7 @@ def main(argv=None):
         if not auto_sync(new, gone, live, source_meta=source_meta):
             fail("  синхронизация не удалась, конфиг не изменён")
         if args.probe_budget == 0:
-            notify_new_models(new)
+            notify_changes(new)
             log_auto(f"sync: каталог={len(live)}, пробы пропущены")
             return
         results, _throttled = commands.run_probe_cycle(
@@ -1418,9 +1417,7 @@ def main(argv=None):
         if hidden:
             print(y(f"  скрыто сбойных новых моделей: {hidden}"))
 
-        notify_new_models(new)
-        notify_stable_to_dead(metrics)
-        notify_anomalies(metrics)
+        notify_changes(new, metrics)
         auto_cleanup()
         log_auto(f"sync: тест {ok_count}/{len(results)} живых")
         return

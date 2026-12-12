@@ -122,6 +122,11 @@ before anything is sent with `rb-tui config telemetry-dump`.
 ```bash
 rb-tui debug --notify                # test desktop notifications
 rb-tui stats --webhook https://...   # summary to Slack, Discord or generic
+Every event from a single cycle (`sync` or the agent) collapses into one toast:
+new models, dead models and anomalies arrive as one list, so Windows does not
+play a sound several times in a row. Sound is off by default; set
+`RB_TUI_NOTIFY_SOUND=1` to bring it back. Bodies are clipped to 8 lines, and new
+models are not re-announced for 7 days.
 ```
 
 ## Catalog without the API

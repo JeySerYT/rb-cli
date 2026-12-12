@@ -3,6 +3,8 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
+from datetime import datetime
 
 from rb_tui.utils import CACHE
 
@@ -25,17 +27,33 @@ def human_every(seconds):
     return f"{seconds} с"
 
 
+def installed_binary():
+    """Постоянный путь установленного `rb-tui`, если он есть.
+
+    Автозапуск не должен зависеть от интерпретатора: uv и обычный Python
+    переезжают при обновлении, и VBScript молча перестаёт запускаться.
+    """
+    name = "rb-tui.exe" if os.name == "nt" else "rb-tui"
+    local = os.path.join(CACHE, "bin", name)
+    if os.path.isfile(local):
+        return local
+    return shutil.which("rb-tui")
+
+
 def agent_command(every=DEFAULT_EVERY, probe=DEFAULT_PROBE):
     """Команда фонового агента для текущей установки.
 
-    В frozen-сборке это сам бинарник. При запуске из исходников - тот же
-    интерпретатор и модуль: установленный `rb-tui` может быть старше команды
-    `agent run`, и тогда автозапуск молча ничего не делает.
+    В frozen-сборке это сам бинарник. Иначе - установленный `rb-tui`, чтобы
+    автозапуск не зависел от версии Python и рабочего каталога. Запуск из
+    исходников остаётся последним вариантом для разработки.
     """
     args = ["agent", "run", "--every", str(int(every)),
             "--probe-budget", str(int(probe))]
     if getattr(sys, "frozen", False):
         return [sys.executable, *args]
+    installed = installed_binary()
+    if installed:
+        return [installed, *args]
     return [sys.executable, "-m", "rb_tui", *args]
 
 
@@ -279,27 +297,46 @@ def uninstall(system=None):
             else (True, "автозапуск не был установлен"))
 
 
+def _last_log_note():
+    """Свежесть agent.log: автозапуск в реестре ещё не значит, что агент жив."""
+    try:
+        stamp = os.path.getmtime(AGENT_LOG)
+    except OSError:
+        return "агент ещё не запускался"
+    age = max(0.0, time.time() - stamp)
+    when = datetime.fromtimestamp(stamp).strftime("%d.%m %H:%M")
+    if age > 1800:
+        return f"агент молчит с {when} (переустанови: rb-tui agent install)"
+    return f"последний цикл: {when}"
+
+
 def status(system=None):
     """Проверить автозапуск. Возвращает (установлено, сообщение)."""
     system = (system or sys.platform).lower()
 
     if system.startswith("win"):
         value = _registry_get()
-        return ((True, f"автозапуск: {value}") if value
-                else (False, "автозапуск не установлен"))
-
-    if system == "darwin":
+        result = ((True, f"автозапуск: {value}") if value
+                  else (False, "автозапуск не установлен"))
+    elif system == "darwin":
         path = launchd_plist_path()
         if os.path.exists(path):
-            return True, f"launchd-агент установлен: {path}"
-        return False, "launchd-агент не установлен"
-
-    service = os.path.join(systemd_dir(), f"{SYSTEMD_UNIT}.service")
-    if os.path.exists(service):
-        return True, f"systemd-сервис установлен: {service}"
-    cron = shutil.which("crontab")
-    if cron:
-        _ok, current = _run([cron, "-l"])
-        if any(SYSTEMD_UNIT in ln for ln in current.splitlines()):
-            return True, "cron: автозапуск установлен"
-    return False, "автозапуск не установлен"
+            result = True, f"launchd-агент установлен: {path}"
+        else:
+            result = False, "launchd-агент не установлен"
+    else:
+        service = os.path.join(systemd_dir(), f"{SYSTEMD_UNIT}.service")
+        if os.path.exists(service):
+            result = True, f"systemd-сервис установлен: {service}"
+        else:
+            cron = shutil.which("crontab")
+            if cron:
+                _ok, current = _run([cron, "-l"])
+                if any(SYSTEMD_UNIT in ln for ln in current.splitlines()):
+                    result = True, "cron: автозапуск установлен"
+                else:
+                    result = False, "автозапуск не установлен"
+            else:
+                result = False, "автозапуск не установлен"
+    ok, message = result
+    return ok, f"{message} · {_last_log_note()}"
