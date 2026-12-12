@@ -373,6 +373,41 @@ class WindowsReplaceTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
+    def test_stop_agents_kills_agent_run_processes(self):
+        target = os.path.join(self.tmp.name, "rb-tui.exe")
+        with mock.patch.object(update, "_running_agents",
+                               side_effect=[[101, 202], []]) as running, \
+                mock.patch.object(update.subprocess, "run") as run, \
+                mock.patch.object(update.time, "sleep"):
+            self.assertTrue(update._stop_agents(target, progress=lambda _m: None))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0][0][0],
+                         ["taskkill", "/f", "/pid", "101"])
+        self.assertEqual(run.call_args_list[1][0][0],
+                         ["taskkill", "/f", "/pid", "202"])
+        self.assertEqual(running.call_count, 2)
+
+    def test_stop_agents_fails_when_agent_survives(self):
+        target = os.path.join(self.tmp.name, "rb-tui.exe")
+        with mock.patch.object(update, "_running_agents",
+                               side_effect=[[101], [101]]), \
+                mock.patch.object(update.subprocess, "run"), \
+                mock.patch.object(update.time, "sleep"):
+            with self.assertRaises(update.UpdateError):
+                update._stop_agents(target, progress=lambda _m: None)
+
+    def test_running_agents_filters_agent_run_only(self):
+        target = os.path.join(self.tmp.name, "rb-tui.exe")
+        script_result = mock.Mock(stdout="101\nabc\n202\n", stderr="")
+        with mock.patch.object(update.shutil, "which", return_value="powershell"), \
+                mock.patch.object(update.subprocess, "run",
+                                  return_value=script_result) as run, \
+                mock.patch.object(update.os, "getpid", return_value=202):
+            pids = update._running_agents(target)
+        self.assertEqual(pids, [101])
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["RB_TUI_UPDATE_TARGET"], target)
+
     def test_schedule_writes_move_script_and_launches_it(self):
         staged = os.path.join(self.tmp.name, ".rb-tui-new-x")
         target = os.path.join(self.tmp.name, "rb-tui.exe")
@@ -386,6 +421,8 @@ class WindowsReplaceTest(unittest.TestCase):
             body = f.read()
         self.assertIn('move /Y "%src%" "%dst%"', body)
         self.assertIn(":retry", body)
+        self.assertIn("rb-tui-update.log", body)
+        self.assertIn("if %tries% geq 10 goto failed", body)
         popen.assert_called_once()
         self.assertEqual(popen.call_args[0][0][-2:], [staged, target])
 
@@ -401,10 +438,12 @@ class WindowsReplaceTest(unittest.TestCase):
         with mock.patch.object(update.sys, "platform", "win32"), \
                 mock.patch.object(update.subprocess, "run",
                                   return_value=run_result), \
+                mock.patch.object(update, "_stop_agents") as stop, \
                 mock.patch.object(update, "_schedule_windows_replace") as helper, \
                 mock.patch.object(update.os, "replace") as replace:
             update._install(temp_binary, target)
 
+        stop.assert_called_once_with(target)
         helper.assert_called_once()
         replace.assert_not_called()
         staged = helper.call_args[0][0]
