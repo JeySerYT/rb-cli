@@ -2,7 +2,7 @@ import json
 import os
 from datetime import datetime
 
-from rb_tui import debug, utils
+from rb_tui import debug, status_page, utils
 from rb_tui.utils import (
     STATE, MISSING, LOG,
     backup_config, prune_backups, parse_ok, atomic_write, atomic_copy,
@@ -137,6 +137,33 @@ def hide_failed(results, candidates, note_date=None):
     return len(failed), msg
 
 
+def _auto_model_enabled():
+    value = (os.environ.get("REFORMBOSS_AUTO_MODEL") or "").strip().lower()
+    return value not in ("0", "false", "off", "no", "нет")
+
+
+def choose_refs(live, status=None):
+    """Выбрать `(основная, малая)` для конфига.
+
+    С живым статусом решает `rb_tui.picker` (DeepSeek, uptime, tps). Без
+    статуса остаётся старый порядок предпочтений: сеть не должна ломать
+    конфиг, но и выдумывать «лучшую» модель по одним именам не нужно.
+    """
+    live = list(live or ())
+    if not live:
+        return None, None
+    if status is not None and getattr(status, "ok", False):
+        from rb_tui import picker
+
+        primary, small = picker.choose(live, status)
+        if primary:
+            return primary, small or primary
+    from rb_tui.setup import primary_model
+
+    primary = primary_model(live)
+    return primary, primary
+
+
 def auto_sync(new, gone, live, source_meta=None):
     """Привести конфиг к каталогу. Возвращает True, если правки не сорвались.
 
@@ -154,6 +181,44 @@ def auto_sync(new, gone, live, source_meta=None):
         log_auto(f"sync: IDE-кеш устарел ({hours} ч), правки пропущены "
                  f"(каталог={len(live)})")
         return True
+
+    # Статус шлюза обновляется не чаще раза в 10 минут и привязан к границам
+    # часа. Ошибка страницы не должна мешать каталогу: решения по статусу
+    # принимаются только по успешному отчёту.
+    current_set = set(new)
+    cfg_models = [m for m in live if m not in current_set] + list(gone)
+    status_plan = {"state": {}, "hide": [], "restore": [], "skip": []}
+    status = None
+    try:
+        status = status_page.refresh_if_due(known_models=cfg_models + list(live))
+        if status is not None:
+            log_auto("status: " + status_page.short_status(status))
+    except Exception as exc:  # noqa: BLE001 - статус не должен ронять sync
+        debug.warn("sync", "статус шлюза не обновлён",
+                   error=f"{type(exc).__name__}: {exc}")
+
+    has_up = bool(status is not None and status.ok and any(
+        status_page.is_up(info) for info in status.models.values()
+    ))
+    auto_model = _auto_model_enabled() and has_up
+    primary, small = choose_refs(live, status if auto_model else None)
+    try:
+        if status is not None:
+            status_plan = status_page.plan(
+                status, live, cfg_models, state=status_page.load_hidden(),
+                keep=[m for m in (primary, small) if m],
+            )
+    except Exception as exc:  # noqa: BLE001 - статус не должен ронять sync
+        debug.warn("sync", "план по статусу не построен",
+                   error=f"{type(exc).__name__}: {exc}")
+
+    status_skip = set(status_plan["skip"])
+    if status_skip:
+        new = [m for m in new if m not in status_skip]
+        log_auto(f"status: недоступны, не добавляю={len(status_skip)}: "
+                 + ", ".join(sorted(status_skip)))
+    to_hide = list(status_plan["hide"])
+    to_restore = list(status_plan["restore"])
 
     skip = set(known_dead(new))
     if skip:
@@ -192,49 +257,82 @@ def auto_sync(new, gone, live, source_meta=None):
             except ValueError as e:
                 debug.warn("sync", "нечитаемый счётчик запусков модели", model=mid, error=str(e))
 
+    # Ссылки model/small_model должны указывать на модель, которая останется
+    # активной после правки: спрятанная по статусу или пропавшая не годится.
+    blocked = set(to_hide) | status_skip
+    active = [m for m in live if m not in blocked]
     refs = None
+    force_refs = False
     stale_refs = False
-    if live:
-        from rb_tui.setup import _fix_model_refs, primary_model
-        refs = (live, primary_model(live))
-        try:
-            current = read_raw()
-        except OSError as e:
-            debug.warn("sync", "не прочитал конфиг для сверки model", error=str(e))
-            current = None
-        if current is not None:
-            stale_refs = _fix_model_refs(current, set(live), refs[1]) != current
+    if active:
+        if auto_model:
+            primary, small = choose_refs(active, status)
+            force_refs = True
+        elif primary not in active:
+            primary, small = choose_refs(active, None)
+        if primary:
+            refs = (active, primary, small or primary)
+            try:
+                current = read_raw()
+            except OSError as e:
+                debug.warn("sync", "не прочитал конфиг для сверки model", error=str(e))
+                current = None
+            if current is not None:
+                from rb_tui.setup import _fix_model_refs
 
-    if not new and not to_prune and not stale_refs:
+                fixed = _fix_model_refs(
+                    current, set(active), primary, small=small,
+                    force=force_refs,
+                )
+                stale_refs = fixed != current
+
+    if not new and not to_prune and not stale_refs and not to_hide and not to_restore:
         save_missing(missing)
+        status_page.save_hidden(status_plan["state"])
         auto_cleanup()
         tail = f", пропало={len(gone)} (ждут {prune_days} дн)" if gone else ""
-        log_auto(f"sync: каталог={len(live)}, новых нет{tail}")
+        model_note = f", model={primary}" if primary else ""
+        log_auto(f"sync: каталог={len(live)}, новых нет{tail}{model_note}")
         return True
 
     date = datetime.now().strftime("%d.%m.%Y")
-    ok, msg = apply_edits(adds=new, comment_out=to_prune, deletes=[], note_date=date,
-                          refs=refs)
+    notes = {mid: ("недоступна по статусу с", date) for mid in to_hide}
+    ok, msg = apply_edits(
+        adds=new, comment_out=to_prune + to_hide, deletes=[], note_date=date,
+        refs=refs, notes=notes, restore=to_restore, force_refs=force_refs,
+    )
     if ok:
         # Счётчики сохраняем только после успешной правки: иначе неудачный
         # прогон приближает удаление моделей, которые никуда не пропадали.
         for mid in to_prune:
             missing.pop(mid, None)
         save_missing(missing)
+        status_page.save_hidden(status_plan["state"])
         parts = [f"каталог={len(live)}", f"добавлено={len(new)}"]
+        if primary:
+            parts.append(f"model={primary}")
+        if small and small != primary:
+            parts.append(f"small_model={small}")
         if gone:
             parts.append(f"пропало={len(gone)}")
         if to_prune:
             parts.append(f"закомментировано={len(to_prune)}")
+        if to_hide:
+            parts.append(f"скрыто по статусу={len(to_hide)}")
         parts.append(f"бэкап={msg}")
         log_auto("sync: " + ", ".join(parts))
         if to_prune:
             log_auto("  - " + ", ".join(to_prune))
+        if to_hide:
+            log_auto("  - по статусу: " + ", ".join(to_hide))
+        if to_restore:
+            log_auto("status: вернул в конфиг=" + ", ".join(to_restore))
         return True
     else:
         log_auto(f"sync: ошибка правки: {msg}")
         debug.error("sync", "не удалось поправить конфиг", detail=msg,
-                    add=len(new), prune=len(to_prune))
+                    add=len(new), prune=len(to_prune),
+                    hide=len(to_hide), restore=len(to_restore))
         return False
 
 

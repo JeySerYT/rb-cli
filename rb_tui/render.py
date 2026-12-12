@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from rb_tui import console, textfit
+from rb_tui import console, status_page, textfit
 from rb_tui.utils import (
     g, r, y, bl, dim, bold,
 )
@@ -44,6 +44,18 @@ def render_report(cfg_models, live, new, gone, key_ok, base, prev_date,
         if age:
             detail += f"  {dim('(' + age + ')')}"
         print(detail)
+    if status_page.enabled():
+        print(f"  {dim(status_page.status_line())}")
+    from rb_tui import picker
+
+    report = status_page.load()
+    live_report = report if report is not None and report.ok else None
+    primary, small = picker.choose(live, live_report)
+    if primary:
+        line = f"  {dim('model:')} reformboss/{primary}"
+        if small and small != primary:
+            line += f"   {dim('small_model:')} reformboss/{small}"
+        print(line)
     print()
     if prev_date is None:
         print(dim("  первая проверка: база для отслеживания изменений создана"))

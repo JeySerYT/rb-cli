@@ -151,6 +151,66 @@ def _entry_tail(raw, end):
     return comma, i
 
 
+_COMMENT_NOTE_RE = re.compile(
+    r"\s*//\s*(?:нет в каталоге с|не отвечает с|спрятана по замерам с"
+    r"|недоступна по статусу с)\s+[^\n]*$"
+)
+
+
+def _brace_delta(text):
+    """Сколько `{` минус `}` в строке, не считая фигурные скобки в строках."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and in_string:
+            escaped = True
+            continue
+        if char == '"':
+            in_string = not in_string
+            continue
+        if in_string:
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+    return depth
+
+
+def _commented_span(block, mid):
+    """Границы закомментированной записи `// "mid": ...` или None."""
+    lines = block.splitlines(keepends=True)
+    offset = 0
+    pattern = re.compile(rf'^[ \t]*//\s*"{re.escape(mid)}"\s*:')
+    for index, line in enumerate(lines):
+        if not pattern.match(line):
+            offset += len(line)
+            continue
+        depth = 0
+        end = offset
+        first = True
+        for raw_line in lines[index:]:
+            match = re.match(
+                r"^(?P<ind>[ \t]*)//[ ]?(?P<body>.*?)(?P<nl>\r?\n)?$", raw_line,
+            )
+            if not match:
+                return None
+            body = match.group("body")
+            if first:
+                body = _COMMENT_NOTE_RE.sub("", body)
+                first = False
+            depth += _brace_delta(body)
+            end += len(raw_line)
+            if depth <= 0:
+                return offset, end
+        return None
+    return None
+
+
 def find_models_span(raw):
     """Найти границы блока providers.reformboss.models в JSONC.
 
@@ -194,20 +254,26 @@ def indent_of_entry(raw, open_idx):
 
 
 def apply_edits(adds, comment_out, deletes, note_date, note="нет в каталоге с",
-                refs=None):
+                refs=None, notes=None, restore=None, force_refs=False):
     """(ok, сообщение). Построчные правки, комментарии сохраняются.
 
     note - причина в комментарии рядом с моделью: по умолчанию «нет в каталоге
     с DATE», для нестабильных моделей передают свою.
-    refs - `(живые модели, основная)`: заодно перевесить `model`/`small_model`,
-    если они указывают на пропавшую модель.
+    refs - `(живые модели, основная[, малая])`: заодно перевесить
+    `model`/`small_model`, если они указывают на пропавшую модель.
+    force_refs - поставить выбранные модели даже поверх живых (автовыбор).
+    notes - причины по конкретным моделям: `{mid: (note, date)}`.
+    restore - модели, для которых надо убрать старый комментарий перед
+    добавлением обратно (автовозврат после статуса).
     """
     raw = read_raw()
     refs_changed = False
     if refs:
         from rb_tui.setup import _fix_model_refs
-        live, primary = refs
-        fixed = _fix_model_refs(raw, set(live), primary)
+        live, primary, *rest = refs
+        small = rest[0] if rest else None
+        fixed = _fix_model_refs(raw, set(live), primary, small=small,
+                                force=force_refs)
         refs_changed = fixed != raw
         raw = fixed
     span = find_models_span(raw)
@@ -218,6 +284,13 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
     _, _, current = load_config()
     has_entries = len(current) > 0
     models_changed = False
+    notes = notes or {}
+
+    for mid in restore or ():
+        span = _commented_span(block, mid)
+        if span:
+            block = block[:span[0]] + block[span[1]:]
+            models_changed = True
 
     if adds:
         ind = indent_of_entry(raw, open_idx)
@@ -239,9 +312,10 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
         if not lines:
             continue
         ind = re.match(r"[ \t]*", lines[0]).group(0)
+        why, why_date = notes.get(mid, (note, note_date))
         repl = "\n".join(
             ind + "// " + line.strip()
-            + (f"  // {note} {note_date}" if idx == 0 else "")
+            + (f"  // {why} {why_date}" if idx == 0 else "")
             for idx, line in enumerate(lines)
         )
         block = block[:start] + repl + block[end:]
@@ -260,7 +334,7 @@ def apply_edits(adds, comment_out, deletes, note_date, note="нет в ката�
         block = block[:start] + block[tail_end:]
         models_changed = True
 
-    if models_changed and (comment_out or deletes):
+    if models_changed and (comment_out or deletes or restore):
         active = [m for m in re.finditer(r'^\s*"[^"]+"\s*:.*$', block, re.M)
                   if not m.group(0).lstrip().startswith("//")]
         if active:

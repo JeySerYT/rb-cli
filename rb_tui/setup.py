@@ -21,8 +21,16 @@ KEY_ENVS = (
     "REFORMBOSS_DIRECT_API_KEY",
 )
 DEFAULT_BASE = "https://api.reformboss.com/v1"
-# Предпочтительный порядок основной модели: сначала разумные дефолты шлюза.
-PRIMARY_PREFS = ("deepseek-v4-1-flash", "deepseek-v4-flash", "deepseek-v4-pro")
+# Предпочтительный порядок основной модели без статуса: сначала разумные
+# дефолты шлюза. С живым статусом модель выбирает `rb_tui.picker` по uptime,
+# скорости и классу, а этот список остаётся запасным вариантом.
+PRIMARY_PREFS = (
+    "deepseek-v4.1-flash-1017",
+    "deepseek-v4.1-flash",
+    "deepseek-v4-1-flash",
+    "deepseek-v4-flash",
+    "deepseek-v4-pro",
+)
 # V2-пакет провайдера живёт рядом с рендером, чтобы не дублировать строку.
 OPENCODE_PACKAGE = agents.OPENCODE_PACKAGE
 
@@ -58,11 +66,23 @@ def resolve_base(explicit=None, settings=None, env=None):
     return base.rstrip("/")
 
 
-def primary_model(models):
-    """Идентификатор основной модели: по возможностям, затем по названию."""
+def primary_model(models, report=None):
+    """Идентификатор основной модели: по статусу, затем по названию.
+
+    С живым отчётом статуса выбор делает `rb_tui.picker`: DeepSeek в
+    приоритете, но мёртвые модели и записи с запретом пробы отбрасываются.
+    Без отчёта остаётся старый порядок предпочтений, чтобы `setup` и экспорт
+    не зависели от сети.
+    """
     ids = [m["id"] if isinstance(m, dict) else str(m) for m in models or []]
     if not ids:
         return None
+    if report is not None and getattr(report, "ok", False):
+        from rb_tui import picker
+
+        chosen, _small = picker.choose(ids, report)
+        if chosen:
+            return chosen
     for wanted in PRIMARY_PREFS:
         if wanted in ids:
             return wanted
@@ -256,8 +276,13 @@ def _container_key(members):
     return None
 
 
-def _fix_model_refs(text, live, primary):
-    """Переписать model/small_model, если они указывают на пропавшую модель."""
+def _fix_model_refs(text, live, primary, small=None, force=False):
+    """Переписать model/small_model, если они указывают на пропавшую модель.
+
+    `force=True` ставит выбранные модели даже поверх живых: так работает
+    автоматический выбор лучшей модели. Чужого провайдера не трогаем.
+    """
+    targets = {"model": primary, "small_model": small or primary}
     for key in ("model", "small_model"):
         scan = scan_jsonc(text)
         if not scan:
@@ -280,9 +305,14 @@ def _fix_model_refs(text, live, primary):
                 continue
         else:
             model_id = value
-        if model_id in live:
+        target = targets.get(key) or primary
+        if not target:
             continue
-        fixed = "reformboss/" + primary if "/" in value else primary
+        if not force and model_id in live:
+            continue
+        if model_id == target:
+            continue
+        fixed = "reformboss/" + target if "/" in value else target
         text = text[:start] + json.dumps(fixed) + text[end:]
     return text
 
