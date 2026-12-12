@@ -3,7 +3,7 @@
 All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
-## [Unreleased]
+## [0.8.1] - 2026-12-12
 
 ### Added
 
@@ -14,10 +14,55 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   deployment, and the tests run without network (`npm test`).
 - `RB_TUI_TELEMETRY_ENDPOINT` overrides the send address for a single run, so a
   custom relay can be tested before it becomes the default endpoint.
+- Gateway status from `https://reformboss.com/status`: the agent refreshes it
+  every 10 minutes on clock boundaries (19:10, 19:20, …), and the cache lives in
+  `status.json`. Data comes from `/api/status.json` (model state, 1h and 24h
+  uptime, latency) and `/api/usage.json` (tokens per second and request volume),
+  with HTML parsing kept as a fallback. `probe_forbidden` means the probe is
+  forbidden, not that the model is down. `sync` hides models that have been down
+  for more than 6 hours (`REFORMBOSS_STATUS_HIDE_AFTER_HOURS`), skips new models
+  that are down, restores models that recovered, and changes nothing when the
+  page did not answer. `RB_TUI_STATUS=0` disables polling, `RB_TUI_STATUS_URL`
+  overrides the address.
+- Automatic model selection: `rb_tui.picker` ranks the catalog by family
+  (DeepSeek first), class, uptime, latency, and tokens per second. `sync` and
+  the agent set `model` and `small_model` to the best healthy model; `down` and
+  `probe_forbidden` entries are never chosen. `REFORMBOSS_AUTO_MODEL=0` disables
+  selection, while `REFORMBOSS_MODEL` and `REFORMBOSS_SMALL_MODEL` pin a model.
+- `rb-tui models`: a catalog table with status, uptime, speed, latency, and the
+  selection score; `--json` for machine output, `--all` shows down models, and
+  `--limit N` sets the list length.
+- `rb-tui report` and `rb-tui agent status` print the gateway status line,
+  including overall speed and success rate.
 - A Rust core in `rust/rb-tui`: `version`, `config check`, `config settings` and
   `config normalize-names`. Config and cache paths, JSONC parsing, atomic
   writes, backups and settings are ported. Tests compare `pretty_name` and
   config edits with the Python behaviour; Python remains the reference for now.
+
+### Fixed
+
+- `deepseek-v4-1-flash` now renders as `DeepSeek V4.1 Flash`: a single digit
+  after the version continues the dot, while sizes such as `glm-4-9b` stay
+  `GLM 4 9B`.
+- `sync` repoints `model` and `small_model` when they point to a model that
+  disappeared from the catalog or is down according to status; with a live
+  report the refs are rewritten to the selected model even when the old one
+  still works. Other providers (`other/model`) are untouched.
+- `config check` reports when `model` or `small_model` point outside
+  `reformboss.models` or outside the latest catalog.
+- `sync` does not add models that recently failed and comments out new models
+  that failed a probe. `SKIP`/`THROTTLE` are not verdicts: they are key rate
+  limits, not dead models.
+- A new OpenCode config is written in V2 format right away: `providers` plus the
+  `@opencode/ai/providers/openai-compatible` package. An existing legacy
+  `provider` is not rewritten without asking, but updating a V2 provider adds
+  `package` and `name` when they are missing.
+
+### Changed
+
+- The fallback primary order without status is updated for the current catalog:
+  `deepseek-v4.1-flash-1017`, `deepseek-v4.1-flash`, the legacy
+  `deepseek-v4-1-flash` and `deepseek-v4-flash`, then `deepseek-v4-pro`.
 
 ## [0.8.0] - 2026-12-05
 

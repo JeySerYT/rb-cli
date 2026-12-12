@@ -589,7 +589,7 @@ class SyncTest(unittest.TestCase):
         sync.apply_edits.assert_called_once()
         kwargs = sync.apply_edits.call_args.kwargs
         self.assertEqual(kwargs["adds"], [])
-        self.assertEqual(kwargs["refs"], (["live-model"], "live-model"))
+        self.assertEqual(kwargs["refs"], (["live-model"], "live-model", "live-model"))
 
     def test_hide_failed_comments_only_new_hard_failures(self):
         results = [

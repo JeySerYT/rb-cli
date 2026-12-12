@@ -5,7 +5,7 @@ import sys
 import time
 from datetime import datetime
 
-from rb_tui import catalog, debug
+from rb_tui import catalog, debug, status_page
 from rb_tui.api import base_and_key
 from rb_tui.commands import run_probe_cycle
 from rb_tui.config import load_config
@@ -168,6 +168,9 @@ def one_cycle(base, key, cfg_models, probe=DEFAULT_PROBE, source=None, fetch=Non
     elif not key:
         parts.append("без ключа: только каталог")
 
+    if status_page.enabled():
+        parts.append(status_page.short_status())
+
     return ", ".join(parts), results
 
 
@@ -182,24 +185,41 @@ def run(every=DEFAULT_EVERY, probe=DEFAULT_PROBE, once=False, echo=False):
         return 0
 
     log_line(f"старт: интервал {every} с, проб за цикл {probe}", echo=echo)
+    known = []
+    next_cycle = 0.0
+    first = True
     try:
         while True:
-            started = time.time()
-            try:
-                base, key, cfg_models = _load()
-                summary, _results = one_cycle(
-                    base, key, cfg_models, probe=probe,
-                )
-            except KeyboardInterrupt:
-                raise
-            except Exception as exc:
-                debug.error("agent", "цикл упал", exc=exc)
-                summary = f"ошибка: {type(exc).__name__}: {exc}"
-            log_line(summary, echo=echo)
-            if once:
-                return 0
-            elapsed = time.time() - started
-            time.sleep(max(1.0, every - elapsed))
+            status_tick = None
+            if status_page.enabled() and not first:
+                # Просыпаемся на границе 10 минут (19:10, 19:20, ...), даже
+                # если сам цикл агента длиннее: свежий статус нужен раньше.
+                status_page.refresh_if_due(known_models=known)
+                status_tick = status_page.next_tick().timestamp()
+
+            if first or time.time() + 0.001 >= next_cycle:
+                started = time.time()
+                first = False
+                try:
+                    base, key, cfg_models = _load()
+                    known = list(cfg_models)
+                    summary, _results = one_cycle(
+                        base, key, cfg_models, probe=probe,
+                    )
+                except KeyboardInterrupt:
+                    raise
+                except Exception as exc:
+                    debug.error("agent", "цикл упал", exc=exc)
+                    summary = f"ошибка: {type(exc).__name__}: {exc}"
+                log_line(summary, echo=echo)
+                if once:
+                    return 0
+                next_cycle = started + every
+
+            deadline = next_cycle
+            if status_tick is not None:
+                deadline = min(deadline, status_tick)
+            time.sleep(max(1.0, deadline - time.time()))
     except KeyboardInterrupt:
         log_line("остановлен", echo=echo)
         return 0

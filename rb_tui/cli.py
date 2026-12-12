@@ -4,7 +4,8 @@ import os
 import sys
 
 from rb_tui import __version__
-from rb_tui import agents, catalog, console, crash, debug, guard, interactive, paths, utils
+from rb_tui import (agents, catalog, console, crash, debug, guard, interactive,
+                    paths, picker, status_page, utils)
 from rb_tui import commands
 from rb_tui.alerts import (
     build_webhook_payload, console_alert, notify_anomalies, notify_hint,
@@ -184,6 +185,7 @@ _USAGE = {
     "": "[-h] [--version] [-y] КОМАНДА ...",
     "sync": "[--probe-budget N]",
     "report": "[--diff]",
+    "models": "[--json] [--all] [--limit N]",
     "config": "[ACTION] [ARG ...] [--backups D] [--metrics D] [--dead-only] "
               "[--path P] [--model M] [--api-key K]",
     "test": "[--probe-budget N] [--probe-reset] [--model MODEL] "
@@ -305,6 +307,15 @@ def _build_parser():
     sp = cmd("report", "отчёт по каталогу: что добавилось и пропало")
     sp.add_argument("--diff", action="store_true", default=_S,
                     help="diff конфига с последним бэкапом")
+    _legacy(sp)
+
+    sp = cmd("models", "каталог, статус, скорость и автовыбор основной модели")
+    sp.add_argument("--json", dest="models_json", action="store_true",
+                    default=_S, help="выгрузить JSON")
+    sp.add_argument("--all", dest="models_all", action="store_true",
+                    default=_S, help="показать и недоступные модели")
+    sp.add_argument("--limit", type=int, default=_S, metavar="N",
+                    help="сколько строк показать (default: 20)")
     _legacy(sp)
 
     sp = cmd("config", "конфиг и настройки rb-tui")
@@ -481,7 +492,8 @@ def _normalize(args):
     if not cmd:
         return args
 
-    if cmd in ("sync", "report", "test", "doctor", "setup", "uninstall", "diag"):
+    if cmd in ("sync", "report", "test", "doctor", "setup", "uninstall",
+               "diag", "models"):
         setattr(args, cmd, True)
 
     elif cmd == "probe":
@@ -1028,6 +1040,8 @@ def main(argv=None):
         else:
             ok, msg = sched.status()
         print(g(f"  {msg}") if ok else r(f"  {msg}"))
+        if args.schedule == "status" and status_page.enabled():
+            print(dim(f"  {status_page.status_line()}"))
         if not ok and args.schedule != "status":
             sys.exit(1)
         return
@@ -1056,6 +1070,59 @@ def main(argv=None):
         if code:
             console.wait_before_exit()
             sys.exit(code)
+        return
+
+    if getattr(args, "models", False):
+        settings, _cfg_models = _optional_config()
+        base, key = _base_and_key(settings)
+        live, _owned, err, _meta, _details = catalog.fetch(
+            args.source, base, key, args.ide_cache,
+        )
+        if live is None:
+            fail(f"  каталог недоступен: {err}")
+        report = None
+        if status_page.enabled():
+            try:
+                report = status_page.refresh_if_due(
+                    known_models=live, force=bool(getattr(args, "models_json", False)),
+                )
+            except Exception as exc:  # noqa: BLE001 - каталог важнее статуса
+                debug.warn("cli", "статус шлюза не обновлён",
+                           error=f"{type(exc).__name__}: {exc}")
+        live_report = report if report is not None and report.ok else None
+        primary, small = picker.choose(live, live_report)
+        show_all = bool(getattr(args, "models_all", False))
+        rows = picker.rank(live, live_report, include_down=show_all)
+        if getattr(args, "models_json", False):
+            payload = {
+                "count": len(live),
+                "primary": primary,
+                "small_model": small,
+                "status": report.to_dict() if report is not None else None,
+                "models": [row.to_dict() for row in rows],
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return
+        print(bold("  МОДЕЛИ REFORMBOSS"))
+        print(dim(f"  каталог: {len(live)} моделей   "
+                  f"{status_page.status_line(report) if report else 'статус: нет данных'}"))
+        print()
+        limit = getattr(args, "limit", None)
+        limit = limit if limit and limit > 0 else 20
+        for line in picker.explain(live, live_report, limit=limit,
+                                   include_down=show_all):
+            print("  " + line)
+        if not show_all and len(rows) < len(live):
+            print(dim(f"  скрыто недоступных: {len(live) - len(rows)} "
+                      f"(показать: rb-tui models --all)"))
+        print()
+        if primary:
+            print(f"  {g('выбор')}  model: reformboss/{primary}")
+        if small:
+            print(f"  {dim('малая')}  small_model: reformboss/{small}")
+        if report is None or not report.ok:
+            print(dim("  статус недоступен: выбор без uptime и скорости, "
+                      "только по семейству"))
         return
 
     if args.uninstall:
@@ -1359,6 +1426,13 @@ def main(argv=None):
         return
 
     if args.report or args.test or not utils.INTERACTIVE:
+        try:
+            status_page.refresh_if_due(
+                known_models=list(dict.fromkeys(live + cfg_models)),
+            )
+        except Exception as exc:  # noqa: BLE001 - отчёт важнее статуса
+            debug.warn("cli", "статус шлюза не обновлён",
+                       error=f"{type(exc).__name__}: {exc}")
         render_report(cfg_models, live, new, gone, bool(key), base,
                       prev_date, appeared, disappeared, source_meta=source_meta)
         if args.test:
