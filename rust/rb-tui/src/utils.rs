@@ -250,6 +250,96 @@ pub fn atomic_write(path: &Path, text: &str) -> io::Result<()> {
     result
 }
 
+/// Дописать одну JSON-строку. Используется метриками и телеметрией.
+pub fn append_jsonl(path: &Path, value: &serde_json::Value) -> io::Result<()> {
+    let directory = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(directory)?;
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    let line = serde_json::to_string(value)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    file.write_all(format!("{line}\n").as_bytes())?;
+    file.flush()
+}
+
+/// Скопировать файл атомарно: временный файл рядом и `rename`.
+pub fn atomic_copy(src: &Path, dst: &Path) -> io::Result<()> {
+    let bytes = fs::read(src)?;
+    let directory = match dst.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(directory)?;
+    let tmp = unique_tmp(directory);
+    let result = (|| -> io::Result<()> {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        replace_with_retry(&tmp, dst)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Ключ, сохранённый `rb-tui --setup`. BOM от Блокнота отбрасываем.
+pub fn load_stored_key(cache: &Path) -> Option<String> {
+    let text = fs::read_to_string(cache.join(crate::app::KEY_FILE)).ok()?;
+    let text = text.trim_start_matches('\u{feff}').trim();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_string())
+    }
+}
+
+/// Запомнить ключ и закрыть файл от других пользователей на Unix.
+pub fn save_stored_key(cache: &Path, key: &str) -> io::Result<()> {
+    let path = cache.join(crate::app::KEY_FILE);
+    atomic_write(&path, &(key.trim().to_string() + "\n"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+pub fn load_tags(cache: &Path) -> std::collections::BTreeMap<String, String> {
+    let path = cache.join(crate::app::TAGS_FILE);
+    let Ok(text) = fs::read_to_string(path) else {
+        return std::collections::BTreeMap::new();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return std::collections::BTreeMap::new();
+    };
+    let mut tags = std::collections::BTreeMap::new();
+    if let Some(object) = value.as_object() {
+        for (model, tag) in object {
+            if let Some(tag) = tag.as_str() {
+                tags.insert(model.clone(), tag.to_string());
+            }
+        }
+    }
+    tags
+}
+
+pub fn save_tags(
+    cache: &Path,
+    tags: &std::collections::BTreeMap<String, String>,
+) -> io::Result<()> {
+    let value = serde_json::to_string_pretty(tags)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    atomic_write(&cache.join(crate::app::TAGS_FILE), &(value + "\n"))
+}
+
 /// Копия конфига перед правкой. `None`, если бэкапы выключены в настройках.
 pub fn backup_config(config: &Path, enabled: bool) -> io::Result<Option<PathBuf>> {
     if !enabled {

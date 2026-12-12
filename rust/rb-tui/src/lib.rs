@@ -3,7 +3,26 @@
 //! Python-реализация остаётся эталоном поведения: модули переносятся по одному
 //! и сверяются с `rb_tui/*.py` и тестами из `tests/`.
 
+pub mod alerts;
+pub mod api;
+pub mod app;
+pub mod catalog;
 pub mod config;
+pub mod crash;
+pub mod debug;
+pub mod guard;
+pub mod http;
+pub mod ide;
+pub mod metrics;
 pub mod paths;
+pub mod probe;
+pub mod redact;
+pub mod refs;
+pub mod schedule;
 pub mod settings;
+pub mod status;
+pub mod sync;
+pub mod telemetry;
+pub mod uninstall;
+pub mod update;
 pub mod utils;
