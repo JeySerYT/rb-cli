@@ -9,11 +9,6 @@ except ImportError:  # pragma: no cover - зависит от сборки
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
 
 
-def backend():
-    """Какая реализация используется: `rust` или `python`."""
-    return "rust" if _rs is not None else "python"
-
-
 def _char_width(ch):
     if unicodedata.east_asian_width(ch) in ("W", "F"):
         return 2

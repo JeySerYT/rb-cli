@@ -3,8 +3,8 @@ from rb_tui import agent
 from rb_tui import cli, utils
 from rb_tui import schedule
 from rb_tui import settings, telemetry
-from rb_tui import setup, utils
-from rb_tui import uninstall, utils
+from rb_tui import setup
+from rb_tui import uninstall
 from unittest import mock
 import argparse
 import io
@@ -399,10 +399,6 @@ class ExportCommandTest(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 DETAILS = [
     {"id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro", "provider": "iishko",
      "context_window": None, "max_tokens": None, "input": [], "reasoning": False},
@@ -766,10 +762,6 @@ class RunAndDoctorTest(unittest.TestCase):
         self.assertIn("gone", out.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CacheTargetsTest(unittest.TestCase):
     def test_skips_bin_and_temp(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -888,10 +880,6 @@ class RunTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(os.path.isfile(os.path.join(self.cache, "key.txt")))
         self.assertIn("ничего не удалено", out.getvalue())
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class AgentCommandTest(unittest.TestCase):
@@ -1042,10 +1030,6 @@ class LaunchdTest(unittest.TestCase):
         self.assertNotIn("/tmp/a&b", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OneCycleTest(unittest.TestCase):
     def setUp(self):
         self.fetch = mock.Mock(return_value=(
@@ -1164,10 +1148,6 @@ class ProbeSummaryTest(unittest.TestCase):
         results = [("m", "ERR", 0.1, None, 0.1, 0, "",
                     "no_channel_for_model")]
         self.assertEqual(agent.weird_notes(results, None), [])
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class PrettyVersionTest(unittest.TestCase):

@@ -1,6 +1,5 @@
 from rb_tui import api
 from rb_tui import cli, commands
-from rb_tui import commands
 from rb_tui import debug
 from rb_tui import textfit
 from rb_tui import update
@@ -51,10 +50,6 @@ class TextFitTest(unittest.TestCase):
         self.assertEqual(textfit._python_width("\x1b[1mab\x1b[0m"), 2)
         self.assertEqual(textfit._python_truncate("abcdef", 4), "abc…")
         self.assertEqual(textfit._python_pad("a", 3), "a  ")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DebugLogTest(unittest.TestCase):
@@ -135,10 +130,6 @@ class DebugEnabledTest(unittest.TestCase):
     def test_forced_off(self):
         with mock.patch.dict(os.environ, {"RB_TUI_NO_DEBUG": "1"}):
             self.assertFalse(debug._enabled())
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class VersionTest(unittest.TestCase):
@@ -608,10 +599,6 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(buf.getvalue(), "")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 TEXT = """# Changelog
 
 ## 0.5.0-beta.2 (2026-11-22)
@@ -645,10 +632,6 @@ class ReleaseNotesExtractTest(unittest.TestCase):
 
     def test_does_not_match_prefix(self):
         self.assertEqual(release_notes.extract(TEXT, "v0.5.0-beta"), "")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CaBundleTest(unittest.TestCase):

@@ -2,24 +2,12 @@ from datetime import datetime
 
 from rb_tui import console, status_page, textfit
 from rb_tui.utils import (
-    g, r, y, bl, dim, bold,
+    age_text, g, r, y, bl, dim, bold,
 )
 from rb_tui.metrics import (
     model_status, avg_ttft, avg_tts, avg_tps, success_rate, full_stats,
     health_score, health_breakdown, find_anomalies, lifetime,
 )
-
-
-def _age_text(seconds):
-    if seconds is None:
-        return ""
-    if seconds < 90:
-        return f"{seconds} с назад"
-    if seconds < 5400:
-        return f"{seconds // 60} мин назад"
-    if seconds < 172800:
-        return f"{seconds // 3600} ч назад"
-    return f"{seconds // 86400} дн назад"
 
 
 def render_report(cfg_models, live, new, gone, key_ok, base, prev_date,
@@ -37,7 +25,7 @@ def render_report(cfg_models, live, new, gone, key_ok, base, prev_date,
     if source_meta:
         source = source_meta.get("source", "?")
         path = source_meta.get("path")
-        age = _age_text(source_meta.get("age_seconds"))
+        age = age_text(source_meta.get("age_seconds"))
         detail = f"  {dim('источник:')} {source}"
         if path:
             detail += f" {dim(path)}"
@@ -100,7 +88,7 @@ def render_header(cfg_models, live, metrics, version, source_meta=None):
     source = ""
     if source_meta:
         source = f" · {source_meta.get('source', '?')}"
-        age = _age_text(source_meta.get("age_seconds"))
+        age = age_text(source_meta.get("age_seconds"))
         if age:
             source += f" {dim('(' + age + ')')}"
 
@@ -144,7 +132,7 @@ def render_compact(cfg_models, live, new, gone, metrics, version,
     source = ""
     if source_meta:
         source = f" · {source_meta.get('source', '?')}"
-        age = _age_text(source_meta.get("age_seconds"))
+        age = age_text(source_meta.get("age_seconds"))
         if age:
             source += f" {dim('(' + age + ')')}"
 
@@ -197,13 +185,6 @@ def render_menu(items, width=None):
         prev_group = group
     print(line)
     print(dim("  клавиша + Enter · q - выход"))
-
-
-def _secs(value):
-    if value is None:
-        return ""
-    col = g if value < 2 else (y if value < 5 else r)
-    return col(f"{value:.3f}")
 
 
 def _clock(ts):

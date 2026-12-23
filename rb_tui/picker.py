@@ -192,11 +192,10 @@ def _candidate(mid, report=None):
     )
 
 
-def rank(models, report=None, usage=None, include_down=False):
-    """Отсортировать модели по пригодности. `usage` оставлен для совместимости.
+def rank(models, report=None, include_down=False):
+    """Отсортировать модели по пригодности.
 
-    `report` - `status_page.StatusReport`; скорость уже слита в `ModelStatus`,
-    поэтому отдельный словарь `usage` нужен только старым вызовам.
+    `report` - `status_page.StatusReport`; скорость уже слита в `ModelStatus`.
     """
     rows = []
     for mid in _ids(models):
@@ -258,7 +257,7 @@ def _pinned_usable(mid, report):
     return uptime is None or uptime >= 50
 
 
-def choose(models, report=None, usage=None):
+def choose(models, report=None):
     """Вернуть `(основная, малая)`. Обе - из переданного каталога.
 
     `REFORMBOSS_MODEL` фиксирует основную модель, `REFORMBOSS_SMALL_MODEL` -
@@ -267,7 +266,7 @@ def choose(models, report=None, usage=None):
     ids = _ids(models)
     if not ids:
         return None, None
-    rows = rank(ids, report, usage)
+    rows = rank(ids, report)
     if not rows:
         # Весь каталог лежит: лучше не трогать ссылки, чем выбрать мёртвую.
         return None, None

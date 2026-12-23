@@ -12,7 +12,7 @@ except ImportError:  # Python 3.10
     except ImportError:
         tomllib = None
 
-from rb_tui import agents, catalog, paths, utils
+from rb_tui import agents, api, catalog, paths, utils
 from rb_tui.utils import atomic_write, g, r, y, dim, bold
 
 KEY_ENVS = (
@@ -20,7 +20,6 @@ KEY_ENVS = (
     "IISHKO_API_KEY",
     "REFORMBOSS_DIRECT_API_KEY",
 )
-DEFAULT_BASE = "https://api.reformboss.com/v1"
 # Предпочтительный порядок основной модели без статуса: сначала разумные
 # дефолты шлюза. С живым статусом модель выбирает `rb_tui.picker` по uptime,
 # скорости и классу, а этот список остаётся запасным вариантом.
@@ -40,8 +39,7 @@ def resolve_key(explicit=None, env=None, settings=None):
     if explicit and explicit.strip():
         return explicit.strip(), "--key"
     if settings:
-        from rb_tui.api import api_key
-        found = api_key(settings)
+        found = api.api_key(settings)
         if found:
             return found, "конфиг OpenCode"
     env = os.environ if env is None else env
@@ -61,7 +59,7 @@ def resolve_base(explicit=None, settings=None, env=None):
         (explicit or "").strip()
         or (settings or {}).get("baseURL")
         or (env.get("REFORMBOSS_API_BASE_URL") or "").strip()
-        or DEFAULT_BASE
+        or api.DEFAULT_BASE
     )
     return base.rstrip("/")
 

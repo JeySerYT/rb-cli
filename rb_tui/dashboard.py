@@ -15,7 +15,7 @@ from rb_tui.metrics import (
 )
 from rb_tui.export import export_csv, export_json
 from rb_tui.sync import load_catalog_owned
-from rb_tui.utils import CACHE, atomic_write, load_tags, y
+from rb_tui.utils import CACHE, atomic_write, dim, load_tags, y
 
 STARTED_AT = time.time()
 
@@ -998,7 +998,3 @@ def serve(host=DEFAULT_HOST, port=DEFAULT_PORT):
     finally:
         _state_clear()
         server.server_close()
-
-
-def dim(t):
-    return f"\033[2m{t}\033[0m"

@@ -91,6 +91,19 @@ def dim(t): return c(t, "2")
 def bold(t): return c(t, "1")
 
 
+def age_text(seconds):
+    """Возраст в секундах словами: «30 с назад», «2 мин назад»."""
+    if seconds is None:
+        return ""
+    if seconds < 90:
+        return f"{seconds} с назад"
+    if seconds < 5400:
+        return f"{seconds // 60} мин назад"
+    if seconds < 172800:
+        return f"{seconds // 3600} ч назад"
+    return f"{seconds // 86400} дн назад"
+
+
 def strip_jsonc(text):
     out, i, n, ins = [], 0, len(text), False
     while i < n:
