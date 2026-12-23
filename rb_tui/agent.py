@@ -5,7 +5,7 @@ import sys
 import time
 from datetime import datetime
 
-from rb_tui import catalog, debug, status_page
+from rb_tui import catalog, debug, probe, status_page
 from rb_tui.api import base_and_key
 from rb_tui.commands import run_probe_cycle
 from rb_tui.config import load_config
@@ -107,6 +107,28 @@ def _load():
     return base, key, cfg_models
 
 
+def weird_notes(results, report=None):
+    """Строки о странных ответах: пустые reasoning-only и ошибки апстрима.
+
+    Если страница статуса считает модель живой, а проба говорит обратное,
+    это отдельно отмечается: статус врёт или модель сломана.
+    """
+    notes = []
+    for item in results or []:
+        if len(item) < 8:
+            continue
+        mid, status, _ttft, _tts, _total, _tokens, _fp, msg = item
+        reason = probe.weird_reason(status, msg)
+        if not reason:
+            continue
+        note = f"{mid}: {reason}"
+        info = status_page.model_status(report, mid) if report else None
+        if status_page.is_up(info):
+            note += " (а статус пишет, что жива)"
+        notes.append(note)
+    return notes
+
+
 def _probe_summary(results):
     if not results:
         return None
@@ -169,6 +191,9 @@ def one_cycle(base, key, cfg_models, probe=DEFAULT_PROBE, source=None, fetch=Non
         parts.append("без ключа: только каталог")
 
     if status_page.enabled():
+        notes = weird_notes(results, status_page.load())
+        if notes:
+            parts.append("странные ответы: " + "; ".join(notes))
         parts.append(status_page.short_status())
 
     return ", ".join(parts), results

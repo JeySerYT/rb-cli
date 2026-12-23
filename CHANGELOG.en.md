@@ -3,6 +3,26 @@
 All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.8.3] - 2026-12-23
+
+### Added
+
+- Probes now catch "weird" model answers: reasoning-only replies (the model
+  thinks and then stops without saying anything) and empty `content` now
+  produce status `NO` with the reason "reasoning only, no answer" or "empty
+  answer". Upstream errors (`upstream_model_unavailable`,
+  `upstream_unavailable`, `do_request_failed`) are logged to `agent.log` as
+  "weird answers", and if the status page lists the model as up the line notes
+  the contradiction.
+
+### Fixed
+
+- The catalog is reachable again: Cloudflare blocks requests with the default
+  `Python-urllib/3.12` User-Agent using error code 1010 (HTTP 403). API calls,
+  probes and webhooks now identify as `rb-tui/<version>`.
+- `rb-tui doctor` no longer crashes with `UnboundLocalError: live` when the API
+  catalog request fails; it prints the error and exits with code 1.
+
 ## [0.8.2] - 2026-12-12
 
 ### Fixed

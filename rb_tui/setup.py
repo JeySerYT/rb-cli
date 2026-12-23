@@ -760,6 +760,7 @@ def doctor(settings=None, env=None, home=None, out=None):
 
     base = resolve_base(None, settings, env)
     say(f"  ..  шлюз: {base}")
+    live = set()
     if resolved:
         models, _owned, err, _meta, _details = catalog.fetch("api", base, resolved)
         if models is None:

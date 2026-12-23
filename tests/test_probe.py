@@ -244,6 +244,91 @@ class ReadStreamTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.stream_request("file:///etc", "k", "m", "go")
 
+    def test_reasoning_only_stream_is_not_ok(self):
+        class FakeResponse:
+            headers = {"Content-Type": "text/event-stream"}
+
+            def __iter__(self):
+                for delta in ({"reasoning_content": "думаю"},
+                              {"reasoning": "ещё думаю"}):
+                    event = {"choices": [{"delta": delta}]}
+                    yield ("data: " + json.dumps(event) + "\n").encode()
+                yield b"data: [DONE]\n"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               return_value=FakeResponse()):
+            result = probe.stream_request("http://x", "k", "m", "go")
+        self.assertEqual(result["status"], "NO")
+        self.assertEqual(result["msg"], probe.REASONING_ONLY_MSG)
+        self.assertEqual(probe.weird_reason(result["status"], result["msg"]),
+                         probe.REASONING_ONLY_MSG)
+
+    def test_reasoning_only_json_is_not_ok(self):
+        class FakeResponse:
+            headers = {"Content-Type": "application/json"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                message = {"content": "", "reasoning": "подумал и молчу"}
+                return json.dumps({"choices": [{"message": message}]}).encode()
+
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               return_value=FakeResponse()):
+            result = probe.stream_request("http://x", "k", "m", "go",
+                                          stream=False)
+        self.assertEqual(result["status"], "NO")
+        self.assertEqual(result["msg"], probe.REASONING_ONLY_MSG)
+
+    def test_empty_json_content_is_not_ok(self):
+        class FakeResponse:
+            headers = {"Content-Type": "application/json"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"choices":[{"message":{"content":"  "}}]}'
+
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               return_value=FakeResponse()):
+            result = probe.stream_request("http://x", "k", "m", "go",
+                                          stream=False)
+        self.assertEqual(result["status"], "NO")
+        self.assertEqual(result["msg"], probe.EMPTY_ANSWER_MSG)
+
+    def test_upstream_down_error_is_weird(self):
+        self.assertIn("апстрима", probe.weird_reason(
+            "ERR", "upstream_model_unavailable"))
+        self.assertTrue(probe.weird_reason("ERR", "do_request_failed"))
+        self.assertEqual(probe.weird_reason("OK", ""), "")
+        self.assertEqual(probe.weird_reason("ERR", "no_channel_for_model"), "")
+
+    def test_read_stream_counts_reasoning_without_content(self):
+        lines = [
+            b'data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}\n',
+            b'data: [DONE]\n',
+        ]
+        meta = {}
+        ttft, tts, total, tokens, chars, content, fp = probe._read_stream(
+            lines, 0.0, meta=meta)
+        self.assertIsNone(ttft)
+        self.assertEqual(chars, 0)
+        self.assertEqual(meta["reasoning_chunks"], 1)
+
     def test_stream_request_keeps_fingerprint(self):
         class FakeResponse:
             headers = {"Content-Type": "text/event-stream"}
