@@ -305,7 +305,7 @@ pub fn load_catalog(
             .duration_since(UNIX_EPOCH)
             .map(|delta| delta.as_secs_f64())
             .unwrap_or(0.0);
-        now.saturating_sub(stamp).max(0.0) as u64
+        (now - stamp).max(0.0) as u64
     });
     let meta = CatalogMeta::ide(Some(target), mtime, age_seconds, fetched_at);
     Ok((details, meta))
@@ -441,8 +441,10 @@ mod tests {
     #[test]
     fn discover_cache_prefers_newest() {
         let tmp = tempfile::tempdir().unwrap();
-        let older = tmp.path().join("older.json");
-        let newer = tmp.path().join("newer.json");
+        let nested = tmp.path().join("iishko");
+        fs::create_dir_all(&nested).unwrap();
+        let older = nested.join("models-cache.json");
+        let newer = tmp.path().join("models-cache.json");
         fs::write(&older, "{}").unwrap();
         fs::write(&newer, "{}").unwrap();
         let old_time = SystemTime::now() - std::time::Duration::from_secs(60);

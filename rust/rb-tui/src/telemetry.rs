@@ -555,7 +555,6 @@ pub fn notice_text() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
     use std::net::TcpListener;
     use std::path::Path;
 

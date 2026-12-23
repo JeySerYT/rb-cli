@@ -305,9 +305,12 @@ mod tests {
     #[test]
     fn env_reference_is_resolved() {
         let config = settings(json!({"apiKey": "{env:MY_KEY}"}));
-        let env = env(&[("MY_KEY", " secret ")]);
+        let env_map = env(&[("MY_KEY", " secret ")]);
         let home = Path::new("/home/me");
-        assert_eq!(api_key_with(&config, &env, home).as_deref(), Some("secret"));
+        assert_eq!(
+            api_key_with(&config, &env_map, home).as_deref(),
+            Some("secret")
+        );
         assert!(api_key_with(&config, &env(&[]), home).is_none());
         assert_eq!(parse_env_ref("{env:9BAD}"), None);
         assert_eq!(parse_env_ref("{env:A_1}"), Some("A_1".to_string()));
