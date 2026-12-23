@@ -358,6 +358,35 @@ class HideMenuTest(unittest.TestCase):
                      in interactive._menu_items([], []))
         self.assertEqual(items["h"], "спрятать слабые")
 
+    def test_log_choice_starts_with_fresh_lines(self):
+        lines_seen = []
+
+        def append_log(lines):
+            lines_seen.append(list(lines))
+            return True, "bak"
+
+        answers = ["4", "q"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                mock.patch.object(interactive, "_ask",
+                                  lambda prompt: answers.pop(0) if answers else None), \
+                mock.patch.object(interactive, "append_log", append_log), \
+                mock.patch.object(interactive, "load_metrics", sample_metrics), \
+                mock.patch.object(interactive, "load_config",
+                                  lambda: ("", {}, ["alpha"])), \
+                mock.patch.object(interactive, "render_compact",
+                                  lambda *a, **k: ""), \
+                mock.patch.object(interactive, "render_menu", lambda *a: ""), \
+                mock.patch.object(interactive.console, "clear_screen"), \
+                mock.patch.object(interactive.console, "write_frame"), \
+                mock.patch.object(interactive.utils, "INTERACTIVE", False):
+            interactive.run(base="https://gw/v1", key="k", live=CFG_MODELS,
+                            new=["gamma"], gone=[], prev_date=None,
+                            appeared=[], disappeared=[],
+                            cfg_models=list(CFG_MODELS), probe_budget=1)
+        self.assertEqual(len(lines_seen), 1)
+        self.assertIn("появились в каталоге: gamma", lines_seen[0][0])
+
 
 if __name__ == "__main__":
     unittest.main()

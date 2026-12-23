@@ -259,7 +259,7 @@ def auto_sync(new, gone, live, source_meta=None):
 
     # Ссылки model/small_model должны указывать на модель, которая останется
     # активной после правки: спрятанная по статусу или пропавшая не годится.
-    blocked = set(to_hide) | status_skip
+    blocked = set(to_hide) | status_skip | skip
     active = [m for m in live if m not in blocked]
     refs = None
     force_refs = False
@@ -344,8 +344,13 @@ def auto_rollback():
                   reverse=True)
     for bak in baks:
         bak_path = os.path.join(bak_dir, bak)
-        with open(bak_path, encoding="utf-8") as f:
-            raw = f.read()
+        try:
+            with open(bak_path, encoding="utf-8") as f:
+                raw = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            debug.warn("sync", "бэкап не читается, пробую следующий",
+                       backup=bak, error=str(e))
+            continue
         if parse_ok(raw):
             # Делаем бэкап текущего (сломанного) и атомарно возвращаем рабочий.
             backup_config()

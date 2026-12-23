@@ -4,7 +4,7 @@ import re
 import urllib.error
 import urllib.request
 
-from rb_tui import __version__, utils
+from rb_tui import __version__, debug, utils
 from rb_tui.utils import check_url
 
 DEFAULT_BASE = "https://api.reformboss.com/v1"
@@ -39,8 +39,12 @@ def api_key(settings):
         if not os.path.isfile(path):
             return None
         # Блокнот сохраняет UTF-8 с BOM: без utf-8-sig BOM уедет в заголовок.
-        with open(path, encoding="utf-8-sig") as f:
-            return f.read().strip()
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                return f.read().strip()
+        except (OSError, UnicodeDecodeError) as exc:
+            debug.warn("api", "файл ключа не читается", error=str(exc))
+            return None
     # OpenCode поддерживает {env:VAR}: не дублируем секрет в конфиге.
     m = re.match(r"\{env:([A-Za-z_][A-Za-z0-9_]*)\}", key or "")
     if m:

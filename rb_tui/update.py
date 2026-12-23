@@ -383,6 +383,7 @@ def _schedule_windows_replace(staged, target):
         "@echo off",
         'set "src=%~1"',
         'set "dst=%~2"',
+        'set "log=%~3"',
         "set /a tries=0",
         "ping -n 3 127.0.0.1 >nul",
         ":retry",
@@ -393,20 +394,23 @@ def _schedule_windows_replace(staged, target):
         "ping -n 2 127.0.0.1 >nul",
         "goto retry",
         ":failed",
-        f'>>"{log}" echo %DATE% %TIME% replace failed: "%src%" -^> "%dst%"',
+        '>>"%log%" echo %DATE% %TIME% replace failed: "%src%" -^> "%dst%"',
         "exit /b 1",
         ":done",
         'del "%~f0" >nul 2>&1',
     ]
-    with open(script, "w", encoding="ascii", newline="\r\n") as f:
-        f.write("\n".join(lines))
+    try:
+        with open(script, "w", encoding="ascii", newline="\r\n") as f:
+            f.write("\n".join(lines))
+    except OSError as e:
+        raise UpdateError(f"не удалось записать скрипт замены: {e}")
 
     flags = 0
     if hasattr(subprocess, "DETACHED_PROCESS"):
         flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
     try:
         subprocess.Popen(
-            ["cmd", "/c", script, staged, target],
+            ["cmd", "/c", script, staged, target, log],
             creationflags=flags, close_fds=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

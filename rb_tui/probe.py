@@ -1,4 +1,5 @@
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -106,7 +107,9 @@ def probe_with_metrics(base, key, model, retries=1):
     модели: пробуем её RATE_ATTEMPTS раз, а если не отпустило, возвращаем
     SKIP, чтобы прогон проверил остальные модели.
     """
-    retry_words = ("502", "503", "504", "timeout", "timed out", "overload", "busy")
+    retry_words = ("502", "503", "504", "timeout", "timed out", "overload",
+                   "busy", "connection reset", "connection refused",
+                   "connection aborted", "remote end closed")
     attempt = 0
     rate_tries = 0
     while True:
@@ -125,7 +128,10 @@ def probe_with_metrics(base, key, model, retries=1):
             _telemetry_probe(model, "SKIP", ttft, tot, tokens)
             return "SKIP", None, None, tot, 0, "", msg
         low = msg.lower()
-        retryable = status == "ERR" and any(w in low for w in retry_words)
+        # Сетевые сбои приходят как NO (URLError, timeout) или ERR (5xx):
+        # и то, и другое временное и стоит повторить. Пустой ответ модели
+        # сюда не попадает: его текст не содержит слов повтора.
+        retryable = status in ("ERR", "NO") and any(w in low for w in retry_words)
         if retryable and attempt < retries:
             attempt += 1
             time.sleep(2.0 * attempt)
@@ -273,9 +279,17 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         total = round(time.monotonic() - start, 3)
         try:
             j = json.loads(e.read())
-            err = j.get("error", {})
-            msg = err.get("code") or err.get("type") or err.get("message") or f"HTTP {e.code}"
         except Exception:
+            j = None
+        err = j.get("error") if isinstance(j, dict) else None
+        if isinstance(err, dict):
+            msg = (err.get("code") or err.get("type")
+                   or err.get("message") or f"HTTP {e.code}")
+        elif isinstance(err, str) and err.strip():
+            msg = err.strip()
+        elif isinstance(j, dict) and isinstance(j.get("message"), str):
+            msg = j["message"]
+        else:
             msg = f"HTTP {e.code}"
         msg = str(msg)[:80]
         if stream and include_usage and e.code in (400, 422) \
@@ -285,7 +299,10 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
                 base, key, model, prompt, max_tokens=max_tokens,
                 stream=True, timeout=timeout, include_usage=False,
             )
-        if stream and e.code in (400, 404, 422) and "stream" in msg.lower():
+        # Слово stream именно отдельное: «upstream_model_unavailable» - это
+        # не жалоба провайдера на стриминг, и повторять запрос без него нельзя.
+        if stream and e.code in (400, 404, 422) \
+                and re.search(r"\bstream(?:ing)?\b", msg.lower()):
             # провайдер не умеет стриминг – повторяем обычным запросом
             return stream_request(
                 base, key, model, prompt, max_tokens=max_tokens,
@@ -296,7 +313,9 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         return _result("ERR", total=total, msg=msg)
     except Exception as e:
         total = round(time.monotonic() - start, 3)
-        return _result("NO", total=total, msg=type(e).__name__)
+        detail = str(e).strip()
+        msg = f"{type(e).__name__}: {detail}" if detail else type(e).__name__
+        return _result("NO", total=total, msg=msg[:120])
 
 
 def _result(status, ttft=None, tts=None, total=None, tokens=0, chars=0,

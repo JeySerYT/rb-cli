@@ -163,6 +163,17 @@ class ProbeWithMetricsTest(unittest.TestCase):
         self.assertEqual(result[0], "OK")
         self.assertEqual(once.call_count, 2)
 
+    def test_retries_network_error_after_client_side_failure(self):
+        sequence = [
+            ("NO", None, None, 0.1, 0, "", "URLError: timed out"),
+            OK,
+        ]
+        with mock.patch.object(probe, "_probe_once", side_effect=sequence) as once, \
+                mock.patch.object(probe.time, "sleep", lambda *_: None):
+            result = probe.probe_with_metrics("x", "k", "m", retries=1)
+        self.assertEqual(result[0], "OK")
+        self.assertEqual(once.call_count, 2)
+
     def test_does_not_retry_protection(self):
         with mock.patch.object(
             probe, "_probe_once",
@@ -268,6 +279,27 @@ class ReadStreamTest(unittest.TestCase):
         self.assertEqual(result["msg"], probe.REASONING_ONLY_MSG)
         self.assertEqual(probe.weird_reason(result["status"], result["msg"]),
                          probe.REASONING_ONLY_MSG)
+
+    def test_http_error_with_string_error_keeps_text(self):
+        error = urllib.error.HTTPError(
+            "http://x", 400, "Bad Request", {},
+            io.BytesIO(b'{"error":"upstream_model_unavailable"}'),
+        )
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               side_effect=error):
+            result = probe.stream_request("http://x", "k", "m", "go")
+        self.assertEqual(result["status"], "ERR")
+        self.assertEqual(result["msg"], "upstream_model_unavailable")
+        error.close()
+
+    def test_network_error_keeps_reason(self):
+        failure = urllib.error.URLError("name resolution failed")
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               side_effect=failure):
+            result = probe.stream_request("http://x", "k", "m", "go")
+        self.assertEqual(result["status"], "NO")
+        self.assertIn("URLError", result["msg"])
+        self.assertIn("name resolution failed", result["msg"])
 
     def test_reasoning_only_json_is_not_ok(self):
         class FakeResponse:
@@ -772,6 +804,18 @@ class AlertsTest(unittest.TestCase):
         with mock.patch.object(alerts, "desktop_notify") as notify:
             alerts.notify_new_models(["a"])
             alerts.notify_new_models(["a"])
+        self.assertEqual(notify.call_count, 1)
+
+    def test_dedup_marked_only_after_shown(self):
+        with mock.patch.object(alerts, "desktop_notify",
+                               return_value=False) as notify:
+            self.assertFalse(alerts.notify_new_models(["a"]))
+            self.assertFalse(alerts.notify_new_models(["a"]))
+        self.assertEqual(notify.call_count, 2)
+        with mock.patch.object(alerts, "desktop_notify",
+                               return_value=True) as notify:
+            self.assertTrue(alerts.notify_new_models(["a"]))
+            self.assertFalse(alerts.notify_new_models(["a"]))
         self.assertEqual(notify.call_count, 1)
 
     def test_digest_is_clipped(self):

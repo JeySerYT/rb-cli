@@ -184,6 +184,22 @@ class DashboardHttpTest(unittest.TestCase):
         s.close()
         self.assertEqual(data.split(b"\r\n")[0], b"HTTP/1.0 400 Bad Request")
 
+    def test_accepts_ipv6_host_header(self):
+        self.server.allowed_hosts = {"127.0.0.1", "localhost", "::1"}
+        self.addCleanup(setattr, self.server, "allowed_hosts", None)
+        import socket
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        host = f"Host: [::1]:{self.port}\r\nConnection: close\r\n\r\n"
+        s.sendall(f"GET /health HTTP/1.1\r\n{host}".encode())
+        data = b""
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        s.close()
+        self.assertEqual(data.split(b"\r\n")[0], b"HTTP/1.0 200 OK")
+
     def test_api_view_has_owner_tag_and_error_fields(self):
         status, _, body = self.get("/api/view")
         self.assertEqual(status, 200)

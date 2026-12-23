@@ -246,6 +246,18 @@ def _pinned(name):
     return value or None
 
 
+def _pinned_usable(mid, report):
+    info = _model_status(report, mid)
+    if info is None:
+        return True
+    if getattr(info, "probe_forbidden", False):
+        return False
+    if getattr(info, "state", "unknown") in ("down", "forbidden"):
+        return False
+    uptime = getattr(info, "uptime", None)
+    return uptime is None or uptime >= 50
+
+
 def choose(models, report=None, usage=None):
     """Вернуть `(основная, малая)`. Обе - из переданного каталога.
 
@@ -261,12 +273,15 @@ def choose(models, report=None, usage=None):
         return None, None
 
     pinned = _pinned("REFORMBOSS_MODEL")
-    primary = pinned if pinned in ids else rows[0].model
+    if pinned in ids and _pinned_usable(pinned, report):
+        primary = pinned
+    else:
+        primary = rows[0].model
     if primary is None:
         return None, None
 
     small_pinned = _pinned("REFORMBOSS_SMALL_MODEL")
-    if small_pinned in ids:
+    if small_pinned in ids and _pinned_usable(small_pinned, report):
         small = small_pinned
     else:
         small_rows = [_small_candidate(mid, report) for mid in ids]

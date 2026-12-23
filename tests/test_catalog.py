@@ -579,6 +579,19 @@ class SyncTest(unittest.TestCase):
         kwargs = sync.apply_edits.call_args.kwargs
         self.assertEqual(kwargs["adds"], ["new"])
 
+    def test_skipped_known_dead_is_not_active_for_refs(self):
+        with open(utils.CONFIG, "w", encoding="utf-8") as f:
+            f.write(
+                '{"provider": {"reformboss": {"models": '
+                '{"dead": {}, "alive": {}}}}, "model": "reformboss/dead"}'
+            )
+        selected = mock.Mock(side_effect=[("dead", "dead"), ("alive", "alive")])
+        with mock.patch.object(sync, "known_dead", return_value=["dead"]), \
+                mock.patch.object(sync, "choose_refs", selected):
+            sync.auto_sync(["dead"], [], ["dead", "alive"])
+        self.assertEqual(len(selected.call_args_list), 2)
+        self.assertEqual(selected.call_args_list[1].args[0], ["alive"])
+
     def test_stale_model_ref_is_fixed_on_quiet_sync(self):
         with open(utils.CONFIG, "w", encoding="utf-8") as f:
             f.write(
@@ -659,6 +672,22 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(name, os.path.basename(backup))
         with open(config_path, encoding="utf-8") as f:
             self.assertIn("reformboss", f.read())
+
+    def test_rollback_skips_unreadable_backup(self):
+        config_path = os.path.join(self.tmp.name, "opencode.json")
+        good = config_path + ".bak-20260101-000000"
+        bad = config_path + ".bak-20260102-000000"
+        with open(good, "w", encoding="utf-8") as f:
+            f.write('{"providers": {"reformboss": {}}}')
+        with open(bad, "wb") as f:
+            f.write(b"\xff\xfe\x00")
+        with open(config_path, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        with mock.patch.object(utils, "CONFIG", config_path), \
+                mock.patch.object(sync, "backup_config", return_value="bak"):
+            ok, name = sync.auto_rollback()
+        self.assertTrue(ok)
+        self.assertEqual(name, os.path.basename(good))
 
     def test_rollback_without_backups(self):
         with mock.patch.object(utils, "CONFIG", os.path.join(self.tmp.name, "none.json")):
