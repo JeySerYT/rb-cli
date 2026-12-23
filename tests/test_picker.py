@@ -162,6 +162,21 @@ class PickerTest(unittest.TestCase):
             primary, _small = picker.choose(models, report)
         self.assertEqual(primary, "kimi-k3")
 
+    def test_env_pin_ignores_dead_or_forbidden_model(self):
+        models = ["deepseek-v4.1-flash-1017", "kimi-k3", "qwen-max"]
+        report = _report({
+            "deepseek-v4.1-flash-1017": {"state": "down", "uptime": 0},
+            "kimi-k3": {"state": "unknown", "uptime": 0, "forbidden": True},
+            "qwen-max": {"uptime": 80.0, "tps": 10.0},
+        })
+        with mock.patch.dict(os.environ, {
+            "REFORMBOSS_MODEL": "deepseek-v4.1-flash-1017",
+            "REFORMBOSS_SMALL_MODEL": "kimi-k3",
+        }):
+            primary, small = picker.choose(models, report)
+        self.assertEqual(primary, "qwen-max")
+        self.assertEqual(small, "qwen-max")
+
     def test_explain_marks_down_models(self):
         report = _report({
             "deepseek-v4.1-flash": {"state": "down", "uptime": 0},

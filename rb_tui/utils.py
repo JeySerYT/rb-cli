@@ -64,7 +64,7 @@ def load_stored_key():
     try:
         with open(stored_key_file(), encoding="utf-8-sig") as f:
             return f.read().strip() or None
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
 
 

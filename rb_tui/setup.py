@@ -709,6 +709,9 @@ def run(key=None, base_url=None, agents=None, dry_run=False,
     if models is None:
         say(r(f"  ключ не принят: {err}"))
         return lines, 1
+    if not models:
+        say(r("  каталог пуст: шлюз вернул 0 моделей"))
+        return lines, 1
     say(g(f"  ключ рабочий, каталог: {len(models)} моделей"))
     say()
 
@@ -766,11 +769,12 @@ def doctor(settings=None, env=None, home=None, out=None):
         if models is None:
             say(f"  {r('!!')}  каталог: {err}")
             problems += 1
+        elif not models:
+            say(f"  {r('!!')}  каталог пуст: шлюз вернул 0 моделей")
+            problems += 1
         else:
             say(f"  {g('OK')}  каталог: {len(models)} моделей")
             live = set(models)
-    else:
-        live = set()
 
     stored = utils.load_stored_key()
     say(f"  {'OK' if stored else '..'}  сохранённый ключ: "

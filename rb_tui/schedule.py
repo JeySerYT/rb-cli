@@ -6,6 +6,7 @@ import sys
 import time
 from datetime import datetime
 
+from rb_tui import debug
 from rb_tui.utils import CACHE
 
 TASK_NAME = "rb-tui-agent"
@@ -184,6 +185,33 @@ def _start_now(argv):
         return False
 
 
+def _stop_windows_agent():
+    """Погасить уже запущенный фоновый агент перед удалением автозапуска."""
+    exe = shutil.which("powershell") or shutil.which("pwsh")
+    if not exe:
+        return
+    script = (
+        "Get-CimInstance Win32_Process | "
+        "Where-Object { $_.CommandLine -match "
+        "'(?i)rb[-_]tui(\\.exe)?.*\\bagent\\s+run\\b' } | "
+        "ForEach-Object { $_.ProcessId }"
+    )
+    ok, out = _run(
+        [exe, "-NoProfile", "-NonInteractive", "-Command", script], timeout=30,
+    )
+    if not ok:
+        return
+    for line in out.splitlines():
+        line = line.strip()
+        if not line.isdigit() or int(line) == os.getpid():
+            continue
+        try:
+            subprocess.run(["taskkill", "/f", "/pid", line],
+                           capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError) as e:
+            debug.warn("schedule", "не остановил агент", pid=line, exc=e)
+
+
 def install(every=DEFAULT_EVERY, probe=DEFAULT_PROBE, system=None):
     """Поставить агент в автозапуск. Возвращает (успех, сообщение)."""
     system = (system or sys.platform).lower()
@@ -257,6 +285,7 @@ def uninstall(system=None):
             pass
         except OSError as e:
             return False, f"не удалил {WINDOWS_LAUNCHER}: {e}"
+        _stop_windows_agent()
         return ((True, "автозапуск удалён") if removed
                 else (True, "автозапуск не был установлен"))
 

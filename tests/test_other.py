@@ -4,6 +4,7 @@ from rb_tui import commands
 from rb_tui import debug
 from rb_tui import textfit
 from rb_tui import update
+from rb_tui import utils
 from rb_tui.probe import ProbeThrottled
 from scripts import release_notes
 from unittest import mock
@@ -421,10 +422,32 @@ class WindowsReplaceTest(unittest.TestCase):
             body = f.read()
         self.assertIn('move /Y "%src%" "%dst%"', body)
         self.assertIn(":retry", body)
-        self.assertIn("rb-tui-update.log", body)
+        self.assertIn('set "log=%~3"', body)
+        self.assertIn('%log%', body)
         self.assertIn("if %tries% geq 10 goto failed", body)
+        self.assertTrue(body.isascii())
         popen.assert_called_once()
-        self.assertEqual(popen.call_args[0][0][-2:], [staged, target])
+        log = os.path.join(self.tmp.name, "rb-tui-update.log")
+        self.assertEqual(popen.call_args[0][0][-3:], [staged, target, log])
+
+    def test_schedule_survives_non_ascii_temp_dir(self):
+        # Раньше путь к логу зашивался в .cmd строкой в ASCII-файле:
+        # кириллица в %TEMP% роняла update на кодировке.
+        tmp = os.path.join(self.tmp.name, "пользователь")
+        os.makedirs(tmp)
+        staged = os.path.join(tmp, ".rb-tui-new-x")
+        target = os.path.join(tmp, "rb-tui.exe")
+        with mock.patch.object(update.tempfile, "gettempdir",
+                               return_value=tmp), \
+                mock.patch.object(update.subprocess, "Popen") as popen:
+            update._schedule_windows_replace(staged, target)
+        script = os.path.join(tmp, f"rb-tui-update-{os.getpid()}.cmd")
+        with open(script, encoding="ascii") as f:
+            body = f.read()
+        self.assertIn('%log%', body)
+        popen.assert_called_once()
+        log = os.path.join(tmp, "rb-tui-update.log")
+        self.assertEqual(popen.call_args[0][0][-3:], [staged, target, log])
 
     def test_install_uses_helper_on_windows(self):
         target = os.path.join(self.tmp.name, "rb-tui.exe")
@@ -702,6 +725,25 @@ class HttpJsonTest(unittest.TestCase):
         with mock.patch.object(api.urllib.request, "urlopen", fake_urlopen):
             api.http_json("https://x/v1/models", "key")
         self.assertTrue(captured["headers"]["user-agent"].startswith("rb-tui/"))
+
+
+class KeyFileTest(unittest.TestCase):
+    def test_unreadable_key_reference_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key")
+            with open(path, "wb") as f:
+                f.write(b"\xff\xfe\x00")
+            with mock.patch.object(api.debug, "warn") as warn:
+                self.assertIsNone(api.api_key({"apiKey": f"{{file:{path}}}"}))
+            warn.assert_called_once()
+
+    def test_stored_key_ignores_binary_garbage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key")
+            with open(path, "wb") as f:
+                f.write(b"\xff\xfe\x00")
+            with mock.patch.object(utils, "stored_key_file", return_value=path):
+                self.assertIsNone(utils.load_stored_key())
 
 
 class FetchCatalogTest(unittest.TestCase):

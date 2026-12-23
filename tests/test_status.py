@@ -89,6 +89,33 @@ class ParseJsonTest(unittest.TestCase):
         self.assertEqual(report.models["qwen-max"].uptime, 99.0)
         self.assertEqual(report.gateway, "up")
 
+    def test_model_status_does_not_override_gateway(self):
+        text = json.dumps({
+            "status": "operational",
+            "models": {
+                "qwen-max": {"uptime": 50, "status": "down"},
+            },
+        })
+        report = status_page.parse(text, ["qwen-max"])
+        self.assertEqual(report.gateway, "up")
+        self.assertEqual(report.models["qwen-max"].state, "down")
+
+    def test_low_uptime_and_missing_latency_stay_honest(self):
+        report = status_page.parse_status_json({
+            "overall": "up",
+            "uptime": {"d24": 1, "h1": 1},
+            "median_latency_ms": 1234,
+            "models": [{
+                "id": "qwen-max", "state": "up",
+                "uptime_24h": 1, "uptime_1h": "1%",
+            }],
+        })
+        self.assertEqual(report.uptime, 1.0)
+        item = report.models["qwen-max"]
+        self.assertEqual(item.uptime_24h, 1.0)
+        self.assertEqual(item.uptime_1h, 1.0)
+        self.assertIsNone(item.latency_ms)
+
 
 class ParseTextTest(unittest.TestCase):
     def test_script_end_tag_with_attributes_is_stripped(self):
@@ -399,6 +426,20 @@ class RefreshTest(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertIn("timeout", report.error)
         self.assertEqual(report.models["qwen-max"].uptime, 98.0)
+
+    def test_fetch_report_passes_known_models_to_html(self):
+        html = ("<table><tr><td>Qwen Max</td><td>97%</td>"
+                "<td>operational</td></tr></table>")
+        with mock.patch.object(status_page, "fetch_status_json",
+                               return_value=(None, None, "HTTP 503")), \
+                mock.patch.object(status_page, "fetch",
+                                  return_value=(html, None)):
+            report, error = status_page.fetch_report(known_models=["qwen-max"])
+        self.assertIsNone(error)
+        self.assertEqual(report.source, "html")
+        item = report.models["qwen-max"]
+        self.assertEqual(item.uptime, 97.0)
+        self.assertEqual(item.state, "up")
 
     def test_network_is_skipped_under_tests(self):
         with mock.patch.object(status_page, "_network_allowed",

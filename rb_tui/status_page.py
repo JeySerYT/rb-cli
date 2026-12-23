@@ -137,11 +137,11 @@ class ModelStatus:
             data = {}
         return cls(
             model=model,
-            uptime=_parse_uptime(data.get("uptime")),
+            uptime=_parse_uptime(data.get("uptime"), percent=True),
             state=_parse_state(data.get("state")) or "unknown",
             raw=str(data.get("raw") or "")[:300],
-            uptime_1h=_parse_uptime(data.get("uptime_1h")),
-            uptime_24h=_parse_uptime(data.get("uptime_24h")),
+            uptime_1h=_parse_uptime(data.get("uptime_1h"), percent=True),
+            uptime_24h=_parse_uptime(data.get("uptime_24h"), percent=True),
             latency_ms=_parse_int(data.get("latency_ms")),
             tps=_parse_float(data.get("tps")),
             requests_7d=_parse_int(data.get("requests_7d")),
@@ -201,12 +201,12 @@ class StatusReport:
             ok=bool(data.get("ok")),
             error=str(data.get("error") or ""),
             gateway=_parse_state(data.get("gateway")) or "unknown",
-            uptime=_parse_uptime(data.get("uptime")),
+            uptime=_parse_uptime(data.get("uptime"), percent=True),
             models=models,
             raw_excerpt=str(data.get("raw_excerpt") or "")[:MAX_EXCERPT],
             source=str(data.get("source") or ""),
             tps=_parse_float(data.get("tps")),
-            success_1h=_parse_uptime(data.get("success_1h")),
+            success_1h=_parse_uptime(data.get("success_1h"), percent=True),
             updated=_parse_int(data.get("updated")),
         )
 
@@ -295,18 +295,22 @@ def _parse_int(value):
     return int(number)
 
 
-def _parse_uptime(value):
+def _parse_uptime(value, percent=False):
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
         number = float(value)
     else:
         text = str(value).replace(",", ".").strip()
+        if "%" in text:
+            percent = True
         match = re.search(r"\d+(?:\.\d+)?", text)
         if not match:
             return None
         number = float(match.group(0))
-    if 0 < number <= 1:
+    # Число без процента и меньше единицы считаем долей (0.97 -> 97%).
+    # Ровно 1 и значение со знаком % уже выражены в процентах.
+    if not percent and 0 < number < 1:
         number *= 100
     if number < 0 or number > 100:
         return None
@@ -361,13 +365,12 @@ def parse_status_json(payload, fetched_at="", raw_excerpt=""):
     report.gateway = overall or "unknown"
     uptime = payload.get("uptime")
     if isinstance(uptime, dict):
-        report.uptime = _parse_uptime(uptime.get("d24"))
+        report.uptime = _parse_uptime(uptime.get("d24"), percent=True)
         if report.uptime is None:
-            report.uptime = _parse_uptime(uptime.get("h1"))
+            report.uptime = _parse_uptime(uptime.get("h1"), percent=True)
     else:
-        report.uptime = _parse_uptime(uptime)
+        report.uptime = _parse_uptime(uptime, percent=True)
     report.updated = _parse_int(payload.get("updated"))
-    median = _parse_int(payload.get("median_latency_ms"))
 
     for item in payload.get("models") or []:
         if not isinstance(item, dict):
@@ -377,11 +380,9 @@ def parse_status_json(payload, fetched_at="", raw_excerpt=""):
             continue
         forbidden = bool(item.get("probe_forbidden"))
         state = _parse_state(item.get("state")) or "unknown"
-        uptime_1h = _parse_uptime(item.get("uptime_1h"))
-        uptime_24h = _parse_uptime(item.get("uptime_24h"))
+        uptime_1h = _parse_uptime(item.get("uptime_1h"), percent=True)
+        uptime_24h = _parse_uptime(item.get("uptime_24h"), percent=True)
         latency = _parse_int(item.get("latency_ms"))
-        if latency is None:
-            latency = median
         headline = uptime_24h if uptime_24h is not None else uptime_1h
         if forbidden:
             state = "unknown"
@@ -445,7 +446,8 @@ def merge_usage(report, usage, totals=None):
             item.requests_7d = entry["requests_7d"]
     if isinstance(totals, dict):
         report.tps = _parse_float(totals.get("tps_1h"))
-        report.success_1h = _parse_uptime(totals.get("success_1h"))
+        report.success_1h = _parse_uptime(totals.get("success_1h"),
+                                         percent=True)
     return report
 
 
@@ -533,17 +535,37 @@ def _first(node, keys):
     return None
 
 
-def _walk_json(node, lookup, found, global_info, depth=0, allow_unknown=False):
+def _walk_json(node, lookup, found, global_info, depth=0, allow_unknown=False,
+               inside_model=False):
     if depth > 12:
         return
     if isinstance(node, list):
         for item in node:
-            _walk_json(item, lookup, found, global_info, depth + 1, allow_unknown)
+            _walk_json(item, lookup, found, global_info, depth + 1,
+                       allow_unknown, inside_model)
         return
     if not isinstance(node, dict):
         return
 
-    if depth <= 1:
+    attrs = node.get("attributes")
+    if not isinstance(attrs, dict):
+        attrs = {}
+    candidate = _first(node, MODEL_KEYS)
+    if candidate is None:
+        candidate = _first(attrs, MODEL_KEYS)
+    uptime = _first(node, UPTIME_KEYS)
+    if uptime is None:
+        uptime = _first(attrs, UPTIME_KEYS)
+    state = _first(node, STATE_KEYS)
+    if state is None:
+        state = _first(attrs, STATE_KEYS)
+    parsed_state = _parse_state(state)
+    parsed_uptime = _parse_uptime(uptime)
+    is_model_record = candidate is not None and (
+        parsed_uptime is not None or parsed_state is not None
+    )
+
+    if depth <= 1 and not inside_model and not is_model_record:
         for key in ("uptime", "availability"):
             if key in node and global_info.get("uptime") is None:
                 global_info["uptime"] = _parse_uptime(node[key])
@@ -560,20 +582,6 @@ def _walk_json(node, lookup, found, global_info, depth=0, allow_unknown=False):
                         global_info["gateway"] = state
                         break
 
-    attrs = node.get("attributes")
-    if not isinstance(attrs, dict):
-        attrs = {}
-    candidate = _first(node, MODEL_KEYS)
-    if candidate is None:
-        candidate = _first(attrs, MODEL_KEYS)
-    uptime = _first(node, UPTIME_KEYS)
-    if uptime is None:
-        uptime = _first(attrs, UPTIME_KEYS)
-    state = _first(node, STATE_KEYS)
-    if state is None:
-        state = _first(attrs, STATE_KEYS)
-    parsed_state = _parse_state(state)
-    parsed_uptime = _parse_uptime(uptime)
     if candidate is not None and (parsed_uptime is not None or parsed_state):
         mid = _match_model(candidate, lookup, allow_unknown)
         if mid:
@@ -582,6 +590,7 @@ def _walk_json(node, lookup, found, global_info, depth=0, allow_unknown=False):
     for key, value in node.items():
         if isinstance(value, dict):
             is_container = key in MODEL_CONTAINERS
+            mid = None
             if is_container or _plausible_model(key):
                 mid = _match_model(key, lookup, allow_unknown or is_container)
                 inner_uptime = _first(value, UPTIME_KEYS)
@@ -596,11 +605,13 @@ def _walk_json(node, lookup, found, global_info, depth=0, allow_unknown=False):
                     _merge_model(
                         found, mid, _parse_uptime(inner_uptime), inner_state, key,
                     )
+            child_is_model = (inside_model or bool(mid)
+                              or (not is_container and _plausible_model(key)))
             _walk_json(value, lookup, found, global_info, depth + 1,
-                       allow_unknown or is_container)
+                       allow_unknown or is_container, child_is_model)
         elif isinstance(value, list):
             _walk_json(value, lookup, found, global_info, depth + 1,
-                       allow_unknown or key in MODEL_CONTAINERS)
+                       allow_unknown or key in MODEL_CONTAINERS, inside_model)
 
 
 def _embedded_json(text):
@@ -648,7 +659,7 @@ def _percent_near(text, start, end, limit=None):
         return (name_start - match.end()) + 10_000
 
     best = min(matches, key=distance)
-    return _parse_uptime(best.group(1))
+    return _parse_uptime(best.group(0))
 
 
 def _state_near(text):
@@ -723,7 +734,8 @@ def _parse_text(text, known_models, found, global_info):
             mid = match.group(1)
             if not _plausible_model(mid):
                 continue
-            _merge_model(found, mid, _parse_uptime(match.group(2)), None, match.group(0))
+            _merge_model(found, mid, _parse_uptime(match.group(2), percent=True),
+                         None, match.group(0))
 
     for keyword in ("uptime", "доступность", "availability"):
         pos = low.find(keyword)
@@ -855,7 +867,7 @@ def fetch_usage_json(timeout=TIMEOUT):
     return payload, None
 
 
-def fetch_report(timeout=TIMEOUT):
+def fetch_report(timeout=TIMEOUT, known_models=None):
     """Свежий отчёт: JSON API, при неудаче - HTML страницы.
 
     Сначала идём в `/api/status.json`: там точные состояния, uptime и
@@ -877,7 +889,7 @@ def fetch_report(timeout=TIMEOUT):
 
     text, html_error = fetch(timeout=timeout)
     if text is not None:
-        report = parse(text)
+        report = parse(text, known_models=known_models)
         report.source = "html"
         return report, None
     return None, error or html_error or "нет ответа"
@@ -922,7 +934,7 @@ def refresh_if_due(force=False, timeout=TIMEOUT, known_models=None, now=None):
         # влиять на правки конфига в чужом прогоне.
         return None
 
-    report, error = fetch_report(timeout=timeout)
+    report, error = fetch_report(timeout=timeout, known_models=known_models)
     moment = now or _now()
     if report is None:
         previous = load()

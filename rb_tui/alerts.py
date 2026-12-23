@@ -223,12 +223,17 @@ def _fresh_models(new_models):
     """Новые модели, о которых ещё не уведомляли.
 
     Без этого неудачная правка конфига повторяла бы один и тот же тост
-    каждые пять минут.
+    каждые пять минут. Метка ставится только после показа тоста.
     """
     fresh = []
+    seen = set()
     for mid in new_models:
-        if _should_notify(f"new:{mid}", NEW_MODEL_DEDUP_HOURS):
+        key = f"new:{mid}"
+        if key in seen:
+            continue
+        if _notify_allowed(key, NEW_MODEL_DEDUP_HOURS):
             fresh.append(mid)
+            seen.add(key)
     return fresh
 
 
@@ -237,10 +242,13 @@ def notify_new_models(new_models):
     fresh = _fresh_models(new_models)
     if not fresh:
         return False
-    return _digest(
+    ok = _digest(
         f"ReformBoss: новых моделей {len(fresh)}",
         [f"+ {m}" for m in fresh],
     )
+    if ok:
+        _mark_notified([f"new:{m}" for m in fresh])
+    return ok
 
 
 def notify_dead_model(model_id):
@@ -268,19 +276,37 @@ def _save_alerted(data):
     atomic_write(ALERTS_STATE, json.dumps(data, ensure_ascii=False, indent=2))
 
 
-def _should_notify(key, hours=DEDUP_HOURS):
-    """Не повторять один и тот же алерт чаще, чем раз в N часов."""
+def _notify_allowed(key, hours=DEDUP_HOURS):
+    """Пора ли уведомлять по ключу (без записи отметки)."""
+    now = time.time()
+    data = _load_alerted()
+    cutoff = now - 30 * 86400
+    last = data.get(key, 0)
+    if not isinstance(last, (int, float)) or last < cutoff:
+        last = 0
+    return now - last >= hours * 3600
+
+
+def _mark_notified(keys):
+    """Запомнить показанные уведомления: только после успешного тоста."""
+    keys = list(dict.fromkeys(keys))
+    if not keys:
+        return
     now = time.time()
     data = _load_alerted()
     cutoff = now - 30 * 86400
     data = {k: v for k, v in data.items()
             if isinstance(v, (int, float)) and v >= cutoff}
-    last = data.get(key, 0)
-    if now - last < hours * 3600:
-        _save_alerted(data)
-        return False
-    data[key] = now
+    for key in keys:
+        data[key] = now
     _save_alerted(data)
+
+
+def _should_notify(key, hours=DEDUP_HOURS):
+    """Не повторять один и тот же алерт чаще, чем раз в N часов."""
+    if not _notify_allowed(key, hours):
+        return False
+    _mark_notified([key])
     return True
 
 
@@ -293,7 +319,7 @@ def _dead_models(metrics):
         hist = metrics[mid]
         ok_old = sum(1 for h in hist[:-5] if h["status"] == "OK") if len(hist) > 5 else 0
         ok_recent = sum(1 for h in hist[-5:] if h["status"] == "OK") if hist else 0
-        if ok_old > 3 and ok_recent == 0 and _should_notify(f"dead:{mid}", 24):
+        if ok_old > 3 and ok_recent == 0 and _notify_allowed(f"dead:{mid}", 24):
             dead.append(mid)
     return dead
 
@@ -319,39 +345,35 @@ def _anomaly_key(a):
 def _anomaly_events(metrics, dedup_hours=DEDUP_HOURS):
     """Строки для тоста и признак критичности, без повторов."""
     events = []
+    seen = set()
     for a in find_anomalies(metrics):
-        if not _should_notify(_anomaly_key(a), dedup_hours):
+        key = _anomaly_key(a)
+        if key in seen or not _notify_allowed(key, dedup_hours):
             continue
+        seen.add(key)
         if a["type"] == "ttft_spike":
-            events.append((
-                f"{a['model']}: TTFT вырос {a['ratio']}x "
-                f"({a['avg_older']}s → {a['avg_recent']}s)",
-                True,
-            ))
+            line = (f"{a['model']}: TTFT вырос {a['ratio']}x "
+                    f"({a['avg_older']}s → {a['avg_recent']}s)")
+            critical = True
         elif a["type"] == "tts_spike":
-            events.append((
-                f"{a['model']}: TTS вырос {a['ratio']}x "
-                f"({a['avg_older']}s → {a['avg_recent']}s)",
-                False,
-            ))
+            line = (f"{a['model']}: TTS вырос {a['ratio']}x "
+                    f"({a['avg_older']}s → {a['avg_recent']}s)")
+            critical = False
         elif a["type"] == "tps_drop":
-            events.append((
-                f"{a['model']}: TPS упал {a['ratio']}x "
-                f"({a['avg_older']} → {a['avg_recent']} tok/s)",
-                True,
-            ))
+            line = (f"{a['model']}: TPS упал {a['ratio']}x "
+                    f"({a['avg_older']} → {a['avg_recent']} tok/s)")
+            critical = True
         elif a["type"] == "success_drop":
-            events.append((
-                f"{a['model']}: Success rate упал "
-                f"({a['older_rate'] * 100}% → {a['recent_rate'] * 100}%)",
-                False,
-            ))
+            line = (f"{a['model']}: Success rate упал "
+                    f"({a['older_rate'] * 100}% → {a['recent_rate'] * 100}%)")
+            critical = False
         elif a["type"] == "fingerprint_change":
-            events.append((
-                f"{a['model']}: сменился fingerprint "
-                f"{a['from']} → {a['to']}",
-                True,
-            ))
+            line = (f"{a['model']}: сменился fingerprint "
+                    f"{a['from']} → {a['to']}")
+            critical = True
+        else:
+            continue
+        events.append((key, line, critical))
     return events
 
 
@@ -362,12 +384,15 @@ def notify_anomalies(metrics=None, dedup_hours=DEDUP_HOURS):
     events = _anomaly_events(metrics, dedup_hours)
     if not events:
         return False
-    critical = any(flag for _line, flag in events)
-    return _digest(
+    critical = any(flag for _key, _line, flag in events)
+    ok = _digest(
         f"ReformBoss: аномалий {len(events)}",
-        [line for line, _flag in events],
+        [line for _key, line, _flag in events],
         urgency="critical" if critical else "normal",
     )
+    if ok:
+        _mark_notified([key for key, _line, _flag in events])
+    return ok
 
 
 def notify_changes(new_models=(), metrics=None):
@@ -377,8 +402,10 @@ def notify_changes(new_models=(), metrics=None):
     звук несколько раз подряд.
     """
     lines = []
+    keys = []
     fresh = _fresh_models(new_models)
     if fresh:
+        keys.extend(f"new:{m}" for m in fresh)
         shown = fresh[:5]
         lines.extend(f"+ {m}" for m in shown)
         if len(fresh) > len(shown):
@@ -388,20 +415,25 @@ def notify_changes(new_models=(), metrics=None):
     if metrics:
         dead = _dead_models(metrics)
         if dead:
+            keys.extend(f"dead:{mid}" for mid in dead)
             critical = True
             lines.extend(f"✕ {mid}: перестала отвечать" for mid in dead)
         events = _anomaly_events(metrics)
         if events:
-            critical = critical or any(flag for _line, flag in events)
-            lines.extend(line for line, _flag in events)
+            keys.extend(key for key, _line, _flag in events)
+            critical = critical or any(flag for _key, _line, flag in events)
+            lines.extend(line for _key, line, _flag in events)
 
     if not lines:
         return False
-    return _digest(
+    ok = _digest(
         f"ReformBoss: событий {len(lines)}",
         lines,
         urgency="critical" if critical else "normal",
     )
+    if ok:
+        _mark_notified(keys)
+    return ok
 
 
 WEBHOOK_DOMAINS = (

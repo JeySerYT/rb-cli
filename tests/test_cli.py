@@ -216,6 +216,10 @@ class ValidateArgsTest(unittest.TestCase):
                     mock.patch("sys.stderr", io.StringIO()):
                 cli._validate_args(cli._build_parser(), args)
 
+        check("stats", "top", "abc")
+        check("stats", "search")
+        check("stats", "history")
+        check("stats", "filter")
         check("stats", "--sort", "tps")
         check("agent", "--lines", "5")
         check("agent", "status", "5")
@@ -692,6 +696,15 @@ class RunAndDoctorTest(unittest.TestCase):
                                      env={}, home=self.tmp.name)
         self.assertEqual(code, 1)
 
+    def test_run_empty_catalog_fails(self):
+        with mock.patch.object(setup.catalog, "fetch",
+                               return_value=([], {}, None, {"source": "api"}, [])):
+            out = io.StringIO()
+            lines, code = setup.run(key="k", agents=["opencode"], out=out,
+                                    env={}, home=self.tmp.name)
+        self.assertEqual(code, 1)
+        self.assertIn("каталог пуст", "\n".join(lines))
+
     def test_run_saves_key(self):
         with mock.patch.object(setup.paths, "discover_config",
                                return_value=self.config):
@@ -969,10 +982,25 @@ class WindowsTaskTest(unittest.TestCase):
 
     def test_uninstall_removes_run_key(self):
         with mock.patch.object(schedule, "_registry_delete", return_value=True), \
-                mock.patch.object(schedule.os, "remove"):
+                mock.patch.object(schedule.os, "remove"), \
+                mock.patch.object(schedule, "_stop_windows_agent") as stop:
             ok, msg = schedule.uninstall(system="win32")
         self.assertTrue(ok)
         self.assertIn("удалён", msg)
+        stop.assert_called_once()
+
+    def test_stop_windows_agent_kills_only_other_pids(self):
+        with mock.patch.object(schedule.shutil, "which",
+                               return_value="powershell"), \
+                mock.patch.object(schedule, "_run",
+                                  return_value=(True, "101\n202\nabc\n")) as run, \
+                mock.patch.object(schedule.subprocess, "run") as kill, \
+                mock.patch.object(schedule.os, "getpid", return_value=202):
+            schedule._stop_windows_agent()
+        run.assert_called_once()
+        kill.assert_called_once()
+        self.assertEqual(kill.call_args.args[0],
+                         ["taskkill", "/f", "/pid", "101"])
 
 
 class SystemdTest(unittest.TestCase):

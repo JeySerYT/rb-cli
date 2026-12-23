@@ -515,7 +515,10 @@ def _normalize(args):
         if view == "summary":
             args.stats = True
         elif view == "top":
-            args.top = int(args.value) if args.value else 10
+            try:
+                args.top = int(args.value) if args.value else 10
+            except (TypeError, ValueError):
+                args.top = None
         elif view == "owners":
             args.group_by_owner = True
         elif view == "search":
@@ -666,6 +669,12 @@ def _validate_command(parser, args, cmd):
 
     if cmd == "stats" and args.sort is not None and view != "top":
         parser.error("--sort нужен для top: rb-tui stats top 5 --sort tps")
+    if cmd == "stats":
+        if view == "top" and args.value is not None and args.top is None:
+            parser.error("stats top: N должно быть целым числом")
+        if view in ("search", "history", "trend", "info", "filter") \
+                and not args.value:
+            parser.error(f"stats {view}: нужен аргумент")
 
     if cmd == "agent":
         if args.every is not None and action not in ("run", "install", "cycle"):

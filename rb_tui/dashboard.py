@@ -45,8 +45,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         allowed = getattr(self.server, "allowed_hosts", None)
         if allowed is not None:
-            raw_host = self.headers.get("Host") or ""
-            host = raw_host.rsplit(":", 1)[0].strip("[]").lower()
+            raw_host = (self.headers.get("Host") or "").strip()
+            if raw_host.startswith("[") and "]" in raw_host:
+                host = raw_host[1:raw_host.index("]")].lower()
+            else:
+                host = raw_host.rsplit(":", 1)[0].strip("[]").lower()
             if host not in allowed:
                 self._send_json({"error": "forbidden host"}, code=400)
                 return
