@@ -2,7 +2,6 @@ from rb_tui import config, utils
 from rb_tui import crash
 from rb_tui import paths
 from rb_tui import settings
-from rb_tui import utils
 from unittest import mock
 from datetime import datetime
 import io
@@ -240,10 +239,6 @@ class ConfigTest(unittest.TestCase):
         self.assertTrue(mode & stat.S_IRUSR)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def write(path, text="{}"):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -371,10 +366,6 @@ class SetConfigPathTest(unittest.TestCase):
                 paths.set_config_path(target)
                 self.assertEqual(utils.CONFIG, os.path.abspath(target))
                 self.assertEqual(utils.get_config(), os.path.abspath(target))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SetupTest(unittest.TestCase):
@@ -610,10 +601,6 @@ class AtomicWriteTest(unittest.TestCase):
                 with self.assertRaises(OSError) as ctx:
                     utils.atomic_write(path, "new")
             self.assertIn("занят", str(ctx.exception))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SanitizeTest(unittest.TestCase):

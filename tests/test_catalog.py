@@ -157,10 +157,6 @@ class UnknownSourceTest(unittest.TestCase):
         self.assertIn("неизвестный источник", err)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def write(path, payload):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -336,10 +332,6 @@ class NoSecretsTest(unittest.TestCase):
                 ide.load_catalog(env={}, home=tmp)
             paths = [str(call.args[0]) for call in opened.call_args_list]
             self.assertFalse(any("device.json" in p for p in paths))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 DETAILS = [
@@ -529,10 +521,6 @@ class WriteTest(unittest.TestCase):
         text = agents.write_many({"opencode": "{}\n", "codex": "a = 1\n"})
         self.assertIn("# === opencode", text)
         self.assertIn("# === codex", text)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SyncTest(unittest.TestCase):

@@ -1,6 +1,6 @@
 from contextlib import redirect_stdout
 from http.server import HTTPServer
-from rb_tui import console
+from rb_tui import console, utils
 from rb_tui import dashboard, metrics
 from rb_tui import export
 from rb_tui import render
@@ -227,10 +227,6 @@ class DashboardHttpTest(unittest.TestCase):
         self.assertIn('id="drawer"', body)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def sample_metrics():
     data = {}
     for _ in range(3):
@@ -308,10 +304,6 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertIn("bad\\u003c/script", html)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RenderMenuTest(unittest.TestCase):
     def test_groups_keys_and_hint(self):
         out = io.StringIO()
@@ -355,11 +347,11 @@ class ClockTest(unittest.TestCase):
 
 class AgeTextTest(unittest.TestCase):
     def test_units(self):
-        self.assertEqual(render._age_text(None), "")
-        self.assertEqual(render._age_text(30), "30 с назад")
-        self.assertEqual(render._age_text(120), "2 мин назад")
-        self.assertEqual(render._age_text(7200), "2 ч назад")
-        self.assertEqual(render._age_text(172800), "2 дн назад")
+        self.assertEqual(utils.age_text(None), "")
+        self.assertEqual(utils.age_text(30), "30 с назад")
+        self.assertEqual(utils.age_text(120), "2 мин назад")
+        self.assertEqual(utils.age_text(7200), "2 ч назад")
+        self.assertEqual(utils.age_text(172800), "2 дн назад")
 
 
 class ReportSourceTest(unittest.TestCase):
@@ -426,10 +418,6 @@ class WaitTest(unittest.TestCase):
         with mock.patch("builtins.input") as read:
             console.wait_before_exit()
         read.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 SAMPLE = {

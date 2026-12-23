@@ -1,7 +1,6 @@
 from datetime import datetime
 from rb_tui import alerts, metrics
 from rb_tui import guard
-from rb_tui import metrics
 from rb_tui import probe
 from rb_tui import settings, telemetry
 from unittest import mock
@@ -419,10 +418,6 @@ class ReadStreamTest(unittest.TestCase):
         error.close()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def ok_entry():
     return {"ts": "2026-01-01 00:00", "status": "OK", "ttft": 1.0,
             "total_time": 1.0, "tokens": 3}
@@ -645,10 +640,6 @@ class AnomaliesTest(unittest.TestCase):
         self.assertEqual(found[0]["to"], "b")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GuardTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -750,10 +741,6 @@ class GuardTest(unittest.TestCase):
             value = guard.jitter(3.0)
             self.assertGreaterEqual(value, 3.0)
             self.assertLessEqual(value, 3.0 + 1.2 + 1e-9)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 def ok_entry(**kw):
@@ -922,7 +909,7 @@ class DesktopNotifyTest(unittest.TestCase):
                                   return_value=False), \
                 mock.patch.object(alerts, "_run_capture",
                                   return_value=(True, "RB_TUI_TOAST=DELIVERED")) as run:
-            alerts._notify_windows("Заголовок", "Текст", "normal")
+            alerts._notify_windows_report("Заголовок", "Текст", "normal")
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["RB_TUI_NOTIFY_TITLE"], "Заголовок")
         self.assertEqual(env["RB_TUI_NOTIFY_MESSAGE"], "Текст")
@@ -937,7 +924,7 @@ class DesktopNotifyTest(unittest.TestCase):
                                   return_value=False), \
                 mock.patch.object(alerts, "_run_capture",
                                   return_value=(True, "RB_TUI_TOAST=DELIVERED")) as run:
-            alerts._notify_windows("Заголовок", "Текст", "normal")
+            alerts._notify_windows_report("Заголовок", "Текст", "normal")
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["RB_TUI_NOTIFY_AUDIO"], "")
 

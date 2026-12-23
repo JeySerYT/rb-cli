@@ -839,9 +839,9 @@ def fetch(timeout=TIMEOUT):
     return _fetch_text(url(), timeout=timeout)
 
 
-def fetch_status_json(timeout=TIMEOUT):
-    """Скачать `/api/status.json`. Возвращает `(payload, текст, ошибка)`."""
-    text, error = _fetch_text(_api_url(STATUS_JSON_PATH), timeout=timeout)
+def _fetch_json(path, timeout=TIMEOUT):
+    """Скачать JSON-объект по пути сайта. Возвращает `(payload, текст, ошибка)`."""
+    text, error = _fetch_text(_api_url(path), timeout=timeout)
     if text is None:
         return None, None, error
     try:
@@ -853,18 +853,15 @@ def fetch_status_json(timeout=TIMEOUT):
     return payload, text, None
 
 
+def fetch_status_json(timeout=TIMEOUT):
+    """Скачать `/api/status.json`. Возвращает `(payload, текст, ошибка)`."""
+    return _fetch_json(STATUS_JSON_PATH, timeout=timeout)
+
+
 def fetch_usage_json(timeout=TIMEOUT):
     """Скачать `/api/usage.json`. Ошибка не критична для статуса."""
-    text, error = _fetch_text(_api_url(USAGE_JSON_PATH), timeout=timeout)
-    if text is None:
-        return None, error
-    try:
-        payload = json.loads(text)
-    except (TypeError, ValueError) as exc:
-        return None, f"JSON: {type(exc).__name__}"
-    if not isinstance(payload, dict):
-        return None, "JSON: не объект"
-    return payload, None
+    payload, _text, error = _fetch_json(USAGE_JSON_PATH, timeout=timeout)
+    return payload, error
 
 
 def fetch_report(timeout=TIMEOUT, known_models=None):
@@ -968,6 +965,17 @@ def refresh_if_due(force=False, timeout=TIMEOUT, known_models=None, now=None):
     return report
 
 
+GATEWAY_LABELS = {
+    "up": "работает",
+    "degraded": "деградация",
+    "down": "недоступен",
+}
+
+
+def _gateway_label(gateway):
+    return GATEWAY_LABELS.get(gateway, "неизвестно")
+
+
 def short_status(report=None):
     """Короткая строка для журнала агента."""
     report = report or load()
@@ -975,12 +983,7 @@ def short_status(report=None):
         return "статус=нет данных"
     if not report.ok:
         return "статус=нет связи"
-    gateway = {
-        "up": "работает",
-        "degraded": "деградация",
-        "down": "недоступен",
-    }.get(report.gateway, "неизвестно")
-    parts = [f"статус={gateway}"]
+    parts = [f"статус={_gateway_label(report.gateway)}"]
     if report.uptime is not None:
         parts.append(f"uptime={report.uptime:g}%")
     if report.tps is not None:
@@ -989,16 +992,6 @@ def short_status(report=None):
     if down:
         parts.append(f"недоступно={down}")
     return " ".join(parts)
-
-
-def _age_text(seconds):
-    if seconds < 90:
-        return f"{seconds} с назад"
-    if seconds < 5400:
-        return f"{seconds // 60} мин назад"
-    if seconds < 172800:
-        return f"{seconds // 3600} ч назад"
-    return f"{seconds // 86400} дн назад"
 
 
 def status_line(report=None, now=None):
@@ -1012,12 +1005,7 @@ def status_line(report=None, now=None):
         if report.uptime is not None:
             line += f", последний uptime {report.uptime:g}%"
         return line
-    gateway = {
-        "up": "работает",
-        "degraded": "деградация",
-        "down": "недоступен",
-    }.get(report.gateway, "неизвестно")
-    parts = [f"статус шлюза: {gateway}"]
+    parts = [f"статус шлюза: {_gateway_label(report.gateway)}"]
     if report.uptime is not None:
         parts.append(f"uptime {report.uptime:g}%")
     if report.tps is not None:
@@ -1036,7 +1024,7 @@ def status_line(report=None, now=None):
         if fetched.tzinfo is None:
             fetched = fetched.astimezone()
         age = max(0, int((now - fetched).total_seconds()))
-        parts.append(f"обновлён {_age_text(age)}")
+        parts.append(f"обновлён {utils.age_text(age)}")
     except (TypeError, ValueError):
         pass
     return " · ".join(parts)

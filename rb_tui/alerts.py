@@ -117,7 +117,7 @@ def notify_sound_enabled():
     return value in ("1", "true", "yes", "on")
 
 
-def _windows_report(title, message, urgency):
+def _notify_windows_report(title, message, urgency):
     """Показать тост и проверить, что Windows его действительно принял."""
     exe = shutil.which("powershell") or shutil.which("pwsh")
     if not exe:
@@ -144,14 +144,6 @@ def _windows_report(title, message, urgency):
                 "detail": detail[0] if detail else "ошибка PowerShell"}
     return {"ok": False, "channel": "none",
             "detail": "Windows не подтвердил показ тоста"}
-
-
-def _notify_windows(title, message, urgency):
-    return _windows_report(title, message, urgency)["ok"]
-
-
-def _notify_windows_report(title, message, urgency):
-    return _windows_report(title, message, urgency)
 
 
 def desktop_notify_report(title, message, urgency="normal", system=None):
@@ -251,15 +243,6 @@ def notify_new_models(new_models):
     return ok
 
 
-def notify_dead_model(model_id):
-    """Уведомить, что модель стала dead."""
-    return desktop_notify(
-        f"⚠ ReformBoss: {model_id} недоступна",
-        "Модель перестала отвечать. Проверь статус: rb-tui stats info " + model_id,
-        urgency="critical",
-    )
-
-
 def _load_alerted():
     try:
         with open(ALERTS_STATE, encoding="utf-8") as f:
@@ -322,18 +305,6 @@ def _dead_models(metrics):
         if ok_old > 3 and ok_recent == 0 and _notify_allowed(f"dead:{mid}", 24):
             dead.append(mid)
     return dead
-
-
-def notify_stable_to_dead(metrics):
-    """Сводка по stable-моделям, которые стали dead (один тост)."""
-    dead = _dead_models(metrics)
-    if not dead:
-        return False
-    return _digest(
-        f"ReformBoss: моделей недоступно {len(dead)}",
-        [f"✕ {mid}: перестала отвечать" for mid in dead],
-        urgency="critical",
-    )
 
 
 def _anomaly_key(a):

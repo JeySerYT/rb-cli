@@ -2,6 +2,7 @@ import json
 import os
 
 from rb_tui.utils import atomic_write
+from rb_tui.api import DEFAULT_BASE
 
 # V2-пакет провайдера: без него OpenCode угадывает протокол по имени.
 OPENCODE_PACKAGE = "@opencode/ai/providers/openai-compatible"
@@ -188,7 +189,7 @@ def _render_continue(models, base_url, api_key, primary):
     return "\n".join(lines) + "\n"
 
 
-def _render_openai_profile(target, models, base_url, api_key, primary):
+def _render_openai_profile(models, base_url, api_key, primary):
     """Профиль «OpenAI Compatible» для Cline/Roo/Kilo (поля их настроек)."""
     main = _pick(models, primary)
     payload = {
@@ -271,7 +272,7 @@ def render(target, details, base_url, api_key=None, primary=None):
         raise ValueError("каталог пуст")
     if primary and not any(model["id"] == primary for model in models):
         raise ValueError(f"модели {primary} нет в каталоге")
-    base_url = (base_url or "https://api.reformboss.com/v1").rstrip("/")
+    base_url = (base_url or DEFAULT_BASE).rstrip("/")
     if api_key:
         key = api_key.strip()
     elif target == "opencode":
@@ -291,7 +292,7 @@ def render(target, details, base_url, api_key=None, primary=None):
     if target == "cursor":
         return _render_cursor(models, base_url, key, primary)
     if target in ("cline", "roo", "kilo"):
-        return _render_openai_profile(target, models, base_url, key, primary)
+        return _render_openai_profile(models, base_url, key, primary)
     if target == "aider":
         return _render_aider(models, base_url, key, primary)
     return _render_openai(models, base_url, key, primary)
