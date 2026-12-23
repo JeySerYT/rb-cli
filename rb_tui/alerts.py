@@ -7,7 +7,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
-from rb_tui import debug
+from rb_tui import __version__, debug
 from rb_tui.metrics import (
     load_metrics, model_status, find_anomalies, health_score,
 )
@@ -440,6 +440,7 @@ def send_webhook(url, payload, retries=2):
     for attempt in range(retries + 1):
         req = urllib.request.Request(url, data=data, headers={
             "Content-Type": "application/json",
+            "User-Agent": f"rb-tui/{__version__}",
         })
         try:
             # Схема проверена check_url в начале функции.

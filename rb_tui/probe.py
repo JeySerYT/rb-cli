@@ -3,8 +3,10 @@ import time
 import urllib.error
 import urllib.request
 
-from rb_tui import guard
+from rb_tui import __version__, guard
 from rb_tui.utils import check_url
+
+USER_AGENT = f"rb-tui/{__version__}"
 
 
 def _stderr_isatty():
@@ -61,6 +63,28 @@ class ProbeThrottled(Exception):
         super().__init__(msg)
         self.msg = msg
         self.results = results or []
+
+
+# Ответы, которые формально прошли по протоколу, но для пользователя пусты.
+REASONING_ONLY_MSG = "только reasoning, ответа нет"
+EMPTY_ANSWER_MSG = "пустой ответ"
+# Ошибки апстрима: модель числится живой на странице статуса, но шлюз
+# говорит, что провайдер недоступен. Это тоже «странный» ответ.
+UPSTREAM_DOWN_WORDS = (
+    "upstream_model_unavailable",
+    "upstream_unavailable",
+    "do_request_failed",
+)
+
+
+def weird_reason(status, msg=""):
+    """Почему ответ модели странный, или пустая строка."""
+    if status == "NO" and msg in (REASONING_ONLY_MSG, EMPTY_ANSWER_MSG):
+        return msg
+    low = (msg or "").lower()
+    if status == "ERR" and any(w in low for w in UPSTREAM_DOWN_WORDS):
+        return f"ошибка апстрима: {msg}"
+    return ""
 
 
 def is_throttle_error(msg):
@@ -193,7 +217,11 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         if include_usage:
             payload["stream_options"] = {"include_usage": True}
     body = json.dumps(payload).encode()
-    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    headers = {
+        "Authorization": "Bearer " + key,
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+    }
     url = check_url(base.rstrip("/") + "/chat/completions")
     req = urllib.request.Request(url, data=body, headers=headers)
 
@@ -204,8 +232,13 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             ctype = resp.headers.get("Content-Type", "")
             if "text/event-stream" in ctype:
-                ttft, tts, total, tokens, chars, content, fp = _read_stream(resp, start)
+                meta = {}
+                ttft, tts, total, tokens, chars, content, fp = _read_stream(
+                    resp, start, meta=meta)
                 if ttft is None:
+                    if meta.get("reasoning_chunks"):
+                        return _result("NO", total=total,
+                                       msg=REASONING_ONLY_MSG)
                     return _result("NO", total=total, msg="пустой стрим")
                 return _result(
                     "OK", ttft=ttft, tts=tts, total=total, tokens=tokens,
@@ -219,11 +252,18 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
             return _result("NO", total=total, msg="ответ без choices")
         message = (j.get("choices") or [{}])[0].get("message") or {}
         content = message.get("content") or ""
+        reasoning = (message.get("reasoning_content")
+                     or message.get("reasoning") or "")
         tokens = 0
         if "usage" in j:
             usage = j["usage"] or {}
             tokens = usage.get("completion_tokens") or usage.get("total_tokens", 0)
         fp = j.get("system_fingerprint", "")
+        if not content.strip():
+            # Пустой content при непустом reasoning – модель «подумала» и
+            # остановилась, ничего не ответив. Это не рабочий ответ.
+            msg = REASONING_ONLY_MSG if reasoning else EMPTY_ANSWER_MSG
+            return _result("NO", total=total, tokens=tokens, fp=fp, msg=msg)
         # без стрима TTFT измерить нельзя – показываем полное время
         return _result(
             "OK", ttft=total, total=total, tokens=tokens, chars=len(content),
@@ -289,11 +329,13 @@ def effective_tps(r):
     return round(r["tokens"] / window, 1)
 
 
-def _read_stream(resp, start):
+def _read_stream(resp, start, meta=None):
     """Разобрать SSE-поток. Возвращает (ttft, tts, total, tokens, chars, text, fp).
 
     tokens – число контент-чанков: оценка именно сгенерированных токенов,
     без токенов промпта (usage в стриме обычно отсутствует).
+    В `meta`, если передан словарь, кладётся число reasoning-чанков: по нему
+    отличаем «модель только думала» от пустого стрима.
     """
     first = None
     second = None
@@ -301,6 +343,7 @@ def _read_stream(resp, start):
     usage_tokens = 0
     parts = []
     fp = ""
+    reasoning_chunks = 0
 
     for raw in resp:
         line = raw.decode("utf-8", "replace").strip()
@@ -327,6 +370,9 @@ def _read_stream(resp, start):
 
         for choice in event.get("choices") or []:
             delta = choice.get("delta") or {}
+            thought = delta.get("reasoning_content") or delta.get("reasoning")
+            if isinstance(thought, str) and thought:
+                reasoning_chunks += 1
             text = delta.get("content")
             if not text:
                 continue
@@ -339,6 +385,8 @@ def _read_stream(resp, start):
 
     total = round(time.monotonic() - start, 3)
     content = "".join(parts)
+    if meta is not None:
+        meta["reasoning_chunks"] = reasoning_chunks
     # usage точнее числа чанков: один чанк может содержать несколько токенов.
     return first, second, total, usage_tokens or chunks, len(content), content, fp
 

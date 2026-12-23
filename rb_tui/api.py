@@ -4,10 +4,11 @@ import re
 import urllib.error
 import urllib.request
 
-from rb_tui import utils
+from rb_tui import __version__, utils
 from rb_tui.utils import check_url
 
 DEFAULT_BASE = "https://api.reformboss.com/v1"
+USER_AGENT = f"rb-tui/{__version__}"
 
 
 def base_and_key(settings):
@@ -49,7 +50,11 @@ def api_key(settings):
 
 def http_json(url, key, data=None, timeout=25):
     url = check_url(url)
-    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    headers = {
+        "Authorization": "Bearer " + key,
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+    }
     req = urllib.request.Request(url, data=data, headers=headers)
     # Схема проверена check_url выше: file:// сюда не попадёт.
     # nosemgrep

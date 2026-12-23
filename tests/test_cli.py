@@ -715,6 +715,26 @@ class RunAndDoctorTest(unittest.TestCase):
                                 out=out, env={}, home=self.tmp.name)
         self.assertEqual(code, 0, out.getvalue())
 
+    def test_doctor_catalog_error_does_not_crash(self):
+        with open(self.config, "w", encoding="utf-8") as f:
+            json.dump({
+                "provider": {"reformboss": {
+                    "settings": {"baseURL": "https://x/v1", "apiKey": "k"},
+                    "models": {"deepseek-v4-pro": {}},
+                }},
+                "model": "reformboss/deepseek-v4-pro",
+            }, f)
+        with mock.patch.object(setup.paths, "discover_config", return_value=self.config), \
+                mock.patch("rb_tui.setup.shutil.which", return_value=None), \
+                mock.patch.object(setup.catalog, "fetch",
+                                  return_value=(None, None, "HTTP 403",
+                                                None, None)):
+            out = io.StringIO()
+            code = setup.doctor(settings={"apiKey": "k", "baseURL": "https://x/v1"},
+                                out=out, env={}, home=self.tmp.name)
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 403", out.getvalue())
+
     def test_doctor_flags_stale_model(self):
         with open(self.config, "w", encoding="utf-8") as f:
             json.dump({
@@ -1089,6 +1109,33 @@ class ProbeSummaryTest(unittest.TestCase):
         self.assertIn("a=OK", text)
         self.assertIn("b=ERR", text)
         self.assertIn("no_channel_for_model", text)
+
+    def test_probe_summary_says_no_reasoning(self):
+        from rb_tui import probe
+        results = [("m", "NO", None, None, 1.2, 0, "",
+                    probe.REASONING_ONLY_MSG)]
+        text = agent._probe_summary(results)
+        self.assertIn("m=NO", text)
+        self.assertIn("только reasoning", text)
+
+    def test_weird_notes_marks_status_contradiction(self):
+        from rb_tui import status_page
+        report = status_page.StatusReport(
+            ok=True,
+            models={"m": status_page.ModelStatus(
+                model="m", state="up", uptime=99.0)},
+        )
+        results = [("m", "ERR", 0.1, None, 0.1, 0, "",
+                    "upstream_model_unavailable")]
+        notes = agent.weird_notes(results, report)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("upstream_model_unavailable", notes[0])
+        self.assertIn("статус пишет, что жива", notes[0])
+
+    def test_weird_notes_skips_ordinary_errors(self):
+        results = [("m", "ERR", 0.1, None, 0.1, 0, "",
+                    "no_channel_for_model")]
+        self.assertEqual(agent.weird_notes(results, None), [])
 
 
 if __name__ == "__main__":

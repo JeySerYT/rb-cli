@@ -681,6 +681,28 @@ class HttpJsonTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             api.http_json("file:///etc/passwd", "key")
 
+    def test_sends_user_agent_not_python_urllib(self):
+        from unittest import mock
+        captured = {}
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"data": []}'
+
+        def fake_urlopen(req, timeout=25):
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            return FakeResponse()
+
+        with mock.patch.object(api.urllib.request, "urlopen", fake_urlopen):
+            api.http_json("https://x/v1/models", "key")
+        self.assertTrue(captured["headers"]["user-agent"].startswith("rb-tui/"))
+
 
 class FetchCatalogTest(unittest.TestCase):
     def test_ignores_malformed_entries(self):
