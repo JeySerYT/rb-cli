@@ -11,6 +11,7 @@ pub mod catalog;
 pub mod config;
 pub mod console;
 pub mod crash;
+pub mod dashboard_view;
 pub mod debug;
 pub mod export;
 pub mod guard;
