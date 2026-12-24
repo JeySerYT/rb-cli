@@ -109,7 +109,10 @@ pub fn pretty_name(mid: &str) -> String {
         let pretty = model_word(&word);
         // claude-haiku-5-5 -> Claude Haiku 5.5: две цифры через дефис - версия.
         let join_version = match parts.last() {
-            Some(last) => digit_re().is_match(last) && digit_re().is_match(&pretty),
+            Some(last) => {
+                last.chars().last().is_some_and(|ch| ch.is_ascii_digit())
+                    && digit_re().is_match(&pretty)
+            }
             None => false,
         };
         if join_version {
@@ -231,16 +234,13 @@ pub fn atomic_write(path: &Path, text: &str) -> io::Result<()> {
         file.flush()?;
         file.sync_all()?;
         drop(file);
+        #[cfg(unix)]
         if let Ok(meta) = fs::metadata(path) {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(
-                    &tmp,
-                    fs::Permissions::from_mode(meta.permissions().mode() & 0o777),
-                );
-            }
-            let _ = &meta;
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(
+                &tmp,
+                fs::Permissions::from_mode(meta.permissions().mode() & 0o777),
+            );
         }
         replace_with_retry(&tmp, path)
     })();
@@ -452,6 +452,7 @@ mod tests {
             ("swe-2.1", "Swe 2.1"),
             ("atr-kimi-k3", "Kimi K3"),
             ("claude-haiku-5-5", "Claude Haiku 5.5"),
+            ("deepseek-v4-1-flash", "DeepSeek V4.1 Flash"),
             ("DeepSeek-V4-Flash", "DeepSeek V4 Flash"),
             ("zqwen-vl-8b", "ZQwen VL 8B"),
             ("liquid/lfm-3-1.7b:free", "Liquid LFM 3 1.7B Free"),
