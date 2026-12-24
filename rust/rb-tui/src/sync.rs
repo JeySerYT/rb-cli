@@ -2019,6 +2019,7 @@ mod tests {
                             uptime: Some(*uptime),
                             state: state.to_string(),
                             raw: String::new(),
+                            ..ModelStatus::default()
                         },
                     )
                 })

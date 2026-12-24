@@ -25,6 +25,8 @@ use crate::refs;
 use crate::utils;
 
 pub const STATUS_URL: &str = "https://reformboss.com/status";
+pub const STATUS_JSON_PATH: &str = "/api/status.json";
+pub const USAGE_JSON_PATH: &str = "/api/usage.json";
 pub const ENV_URL: &str = "RB_TUI_STATUS_URL";
 pub const ENV_FLAG: &str = "RB_TUI_STATUS";
 pub const INTERVAL: u64 = 600;
@@ -102,7 +104,7 @@ const UPTIME_KEYS: [&str; 9] = [
     "sla",
 ];
 const STATE_KEYS: [&str; 4] = ["status", "state", "health", "condition"];
-const MODEL_CONTAINERS: [&str; 10] = [
+const MODEL_CONTAINERS: [&str; 8] = [
     "models",
     "model_status",
     "modelStatus",
@@ -111,10 +113,8 @@ const MODEL_CONTAINERS: [&str; 10] = [
     "results",
     "checks",
     "monitors",
-    "components",
-    "services",
 ];
-const BLOCKLIST: [&str; 24] = [
+const BLOCKLIST: [&str; 26] = [
     "status",
     "uptime",
     "api",
@@ -139,11 +139,17 @@ const BLOCKLIST: [&str; 24] = [
     "down",
     "up",
     "ok",
+    "health",
+    "availability",
 ];
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 
 /// Состояние одной модели. Строкой, как в Python-версии: неизвестные
 /// состояния со страницы не должны ломать десериализацию кеша.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelStatus {
     #[serde(default, skip_serializing)]
     pub model: String,
@@ -153,25 +159,117 @@ pub struct ModelStatus {
     pub state: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub raw: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uptime_1h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uptime_24h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latency_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requests_7d: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub probe_forbidden: bool,
 }
 
 fn unknown_state() -> String {
     "unknown".to_string()
 }
 
-impl ModelStatus {
-    fn new(model: impl Into<String>) -> Self {
+impl Default for ModelStatus {
+    fn default() -> Self {
         Self {
-            model: model.into(),
+            model: String::new(),
             uptime: None,
             state: unknown_state(),
             raw: String::new(),
+            uptime_1h: None,
+            uptime_24h: None,
+            latency_ms: None,
+            tps: None,
+            requests_7d: None,
+            probe_forbidden: false,
         }
     }
 }
 
+impl ModelStatus {
+    fn new(model: impl Into<String>) -> Self {
+        Self {
+            model: model.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn to_value(&self) -> Value {
+        let mut data = Map::new();
+        let state = if self.state.is_empty() {
+            unknown_state()
+        } else {
+            self.state.clone()
+        };
+        data.insert("state".to_string(), Value::String(state));
+        for (key, value) in [
+            ("uptime", self.uptime),
+            ("uptime_1h", self.uptime_1h),
+            ("uptime_24h", self.uptime_24h),
+        ] {
+            if let Some(value) = value.filter(|value| value.is_finite()) {
+                data.insert(key.to_string(), Value::from(value));
+            }
+        }
+        if let Some(value) = self.latency_ms {
+            data.insert("latency_ms".to_string(), Value::from(value));
+        }
+        if let Some(value) = self.tps.filter(|value| value.is_finite()) {
+            data.insert("tps".to_string(), Value::from(value));
+        }
+        if let Some(value) = self.requests_7d {
+            data.insert("requests_7d".to_string(), Value::from(value));
+        }
+        if !self.raw.is_empty() {
+            data.insert("raw".to_string(), Value::String(self.raw.clone()));
+        }
+        if self.probe_forbidden {
+            data.insert("probe_forbidden".to_string(), Value::Bool(true));
+        }
+        Value::Object(data)
+    }
+
+    pub fn from_value(model: &str, value: &Value) -> Self {
+        let empty = Map::new();
+        let data = value.as_object().unwrap_or(&empty);
+        let raw = value_text_or_empty(data.get("raw"));
+        Self {
+            model: model.to_string(),
+            uptime: parse_uptime_percent(data.get("uptime"), true),
+            state: parse_state(data.get("state")).unwrap_or_else(unknown_state),
+            raw: raw.chars().take(300).collect(),
+            uptime_1h: parse_uptime_percent(data.get("uptime_1h"), true),
+            uptime_24h: parse_uptime_percent(data.get("uptime_24h"), true),
+            latency_ms: parse_int(data.get("latency_ms")),
+            tps: parse_float(data.get("tps")),
+            requests_7d: parse_int(data.get("requests_7d")),
+            probe_forbidden: data
+                .get("probe_forbidden")
+                .map(value_truthy)
+                .unwrap_or(false),
+        }
+    }
+
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(&self.to_value())
+    }
+
+    pub fn from_json(model: &str, text: &str) -> Result<Self, serde_json::Error> {
+        let value: Value = serde_json::from_str(text)?;
+        Ok(Self::from_value(model, &value))
+    }
+}
+
 /// Отчёт по странице статуса.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StatusReport {
     #[serde(default)]
     pub fetched_at: String,
@@ -187,22 +285,119 @@ pub struct StatusReport {
     pub models: BTreeMap<String, ModelStatus>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub raw_excerpt: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub success_1h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<i64>,
+}
+
+impl Default for StatusReport {
+    fn default() -> Self {
+        Self {
+            fetched_at: String::new(),
+            ok: false,
+            error: String::new(),
+            gateway: unknown_state(),
+            uptime: None,
+            models: BTreeMap::new(),
+            raw_excerpt: String::new(),
+            source: String::new(),
+            tps: None,
+            success_1h: None,
+            updated: None,
+        }
+    }
 }
 
 impl StatusReport {
     pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn to_value(&self) -> Value {
+        let mut data = Map::new();
+        data.insert(
+            "fetched_at".to_string(),
+            Value::String(self.fetched_at.clone()),
+        );
+        data.insert("ok".to_string(), Value::Bool(self.ok));
+        let gateway = if self.gateway.is_empty() {
+            unknown_state()
+        } else {
+            self.gateway.clone()
+        };
+        data.insert("gateway".to_string(), Value::String(gateway));
+        let mut models = Map::new();
+        for (mid, item) in &self.models {
+            models.insert(mid.clone(), item.to_value());
+        }
+        data.insert("models".to_string(), Value::Object(models));
+        if !self.error.is_empty() {
+            data.insert("error".to_string(), Value::String(self.error.clone()));
+        }
+        if let Some(uptime) = self.uptime.filter(|value| value.is_finite()) {
+            data.insert("uptime".to_string(), Value::from(uptime));
+        }
+        if !self.raw_excerpt.is_empty() {
+            data.insert(
+                "raw_excerpt".to_string(),
+                Value::String(self.raw_excerpt.clone()),
+            );
+        }
+        if !self.source.is_empty() {
+            data.insert("source".to_string(), Value::String(self.source.clone()));
+        }
+        if let Some(tps) = self.tps.filter(|value| value.is_finite()) {
+            data.insert("tps".to_string(), Value::from(tps));
+        }
+        if let Some(success) = self.success_1h.filter(|value| value.is_finite()) {
+            data.insert("success_1h".to_string(), Value::from(success));
+        }
+        if let Some(updated) = self.updated {
+            data.insert("updated".to_string(), Value::from(updated));
+        }
+        Value::Object(data)
+    }
+
+    pub fn from_value(value: &Value) -> Self {
+        let Some(data) = value.as_object() else {
+            return Self::default();
+        };
+        let mut models = BTreeMap::new();
+        if let Some(Value::Object(raw_models)) = data.get("models") {
+            for (mid, item) in raw_models {
+                if !mid.is_empty() {
+                    models.insert(mid.clone(), ModelStatus::from_value(mid, item));
+                }
+            }
+        }
+        let raw_excerpt = value_text_or_empty(data.get("raw_excerpt"));
         Self {
-            gateway: unknown_state(),
-            ..Self::default()
+            fetched_at: value_text_or_empty(data.get("fetched_at")),
+            ok: data.get("ok").map(value_truthy).unwrap_or(false),
+            error: value_text_or_empty(data.get("error")),
+            gateway: parse_state(data.get("gateway")).unwrap_or_else(unknown_state),
+            uptime: parse_uptime_percent(data.get("uptime"), true),
+            models,
+            raw_excerpt: raw_excerpt.chars().take(MAX_EXCERPT).collect(),
+            source: value_text_or_empty(data.get("source")),
+            tps: parse_float(data.get("tps")),
+            success_1h: parse_uptime_percent(data.get("success_1h"), true),
+            updated: parse_int(data.get("updated")),
         }
     }
 
     pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
+        serde_json::to_string_pretty(&self.to_value())
     }
 
     pub fn from_json(text: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(text)
+        let value: Value = serde_json::from_str(text)?;
+        Ok(Self::from_value(&value))
     }
 }
 
@@ -282,8 +477,33 @@ fn round2(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
-/// Разобрать процент: `99.5`, `"99,5%"`, `0.995` (доля от единицы).
-pub fn parse_uptime(value: Option<&Value>) -> Option<f64> {
+fn value_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(flag) => *flag,
+        Value::Number(number) => number.as_f64().map(|value| value != 0.0).unwrap_or(false),
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(map) => !map.is_empty(),
+    }
+}
+
+fn value_text_or_empty(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::Bool(false)) => String::new(),
+        Some(Value::Number(number)) if number.as_f64() == Some(0.0) => String::new(),
+        Some(Value::Bool(true)) => "true".to_string(),
+        Some(Value::Number(number)) => number.to_string(),
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) if items.is_empty() => String::new(),
+        Some(Value::Object(map)) if map.is_empty() => String::new(),
+        Some(other) => other.to_string(),
+    }
+}
+
+/// Разобрать число из JSON или строки; `bool`, `NaN` и `inf` не числа.
+pub fn parse_float(value: Option<&Value>) -> Option<f64> {
     let value = value?;
     if value.is_null() || value.is_boolean() {
         return None;
@@ -292,16 +512,54 @@ pub fn parse_uptime(value: Option<&Value>) -> Option<f64> {
         number
     } else {
         let text = value.as_str()?.replace(',', ".");
-        let re = Regex::new(r"\d+(?:\.\d+)?").ok()?;
+        text.trim().parse::<f64>().ok()?
+    };
+    if !number.is_finite() {
+        return None;
+    }
+    Some(number)
+}
+
+/// Целое из [`parse_float`]: дробная часть отбрасывается, как в Python.
+pub fn parse_int(value: Option<&Value>) -> Option<i64> {
+    parse_float(value).map(|number| number.trunc() as i64)
+}
+
+/// Разобрать процент: `99.5`, `"99,5%"`, `0.995` (доля от единицы).
+pub fn parse_uptime(value: Option<&Value>) -> Option<f64> {
+    parse_uptime_percent(value, false)
+}
+
+/// То же, но с явным признаком процента: `1` без `%` меньше единицы - доля,
+/// ровно `1` и любое значение со знаком `%` уже проценты.
+pub fn parse_uptime_percent(value: Option<&Value>, percent: bool) -> Option<f64> {
+    let value = value?;
+    if value.is_null() || value.is_boolean() {
+        return None;
+    }
+    let mut is_percent = percent;
+    let number = if let Some(number) = value.as_f64() {
+        number
+    } else {
+        let text = value.as_str()?.replace(',', ".");
+        if text.contains('%') {
+            is_percent = true;
+        }
+        let Ok(re) = Regex::new(r"\d+(?:\.\d+)?") else {
+            return None;
+        };
         let found = re.find(&text)?;
         found.as_str().parse::<f64>().ok()?
     };
-    let number = if number > 0.0 && number <= 1.0 {
+    if !number.is_finite() {
+        return None;
+    }
+    let number = if !is_percent && number > 0.0 && number < 1.0 {
         number * 100.0
     } else {
         number
     };
-    if !(0.0..=100.0).contains(&number) {
+    if number < 0.0 || number > 100.0 {
         return None;
     }
     Some(round2(number))
@@ -331,6 +589,9 @@ pub fn parse_state(value: Option<&Value>) -> Option<String> {
     if UP_WORDS.contains(&text.as_str()) {
         return Some("up".to_string());
     }
+    if text == "none" {
+        return Some("up".to_string());
+    }
     if text == "minor" {
         return Some("degraded".to_string());
     }
@@ -350,6 +611,169 @@ pub fn parse_state(value: Option<&Value>) -> Option<String> {
         return Some("up".to_string());
     }
     None
+}
+
+/// Строка `/api/usage.json` по модели: скорость и объёмы за неделю.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct UsageEntry {
+    #[serde(default)]
+    pub tps: Option<f64>,
+    #[serde(default)]
+    pub requests_7d: Option<i64>,
+    #[serde(default)]
+    pub tokens_7d: Option<i64>,
+}
+
+pub type UsageMap = BTreeMap<String, UsageEntry>;
+
+/// Разобрать `/api/status.json` шлюза в [`StatusReport`].
+///
+/// Формат страницы: `overall`, `uptime: {h1, d24}` и список `models`, где у
+/// каждой модели есть `state`, `uptime_1h`, `uptime_24h`, `latency_ms` и
+/// `probe_forbidden`. Записи с `probe_forbidden` не считаем мёртвыми: это
+/// отказ в пробе, а не сбой модели.
+pub fn parse_status_json(payload: &Value, fetched_at: &str, raw_excerpt: &str) -> StatusReport {
+    let mut report = StatusReport {
+        fetched_at: fetched_at.to_string(),
+        source: "api".to_string(),
+        ..StatusReport::default()
+    };
+    let Some(object) = payload.as_object() else {
+        report.error = "статус API: не объект".to_string();
+        return report;
+    };
+    let mut overall = parse_state(object.get("overall"));
+    if overall.is_none()
+        && value_text_or_empty(object.get("overall"))
+            .trim()
+            .to_lowercase()
+            == "busy"
+    {
+        overall = Some("degraded".to_string());
+    }
+    report.gateway = overall.unwrap_or_else(unknown_state);
+    let uptime = object.get("uptime");
+    if let Some(Value::Object(inner)) = uptime {
+        report.uptime = parse_uptime_percent(inner.get("d24"), true)
+            .or_else(|| parse_uptime_percent(inner.get("h1"), true));
+    } else {
+        report.uptime = parse_uptime_percent(uptime, true);
+    }
+    report.updated = parse_int(object.get("updated"));
+
+    if let Some(Value::Array(items)) = object.get("models") {
+        for item in items {
+            let Some(item) = item.as_object() else {
+                continue;
+            };
+            let mid = value_text_or_empty(item.get("id")).trim().to_string();
+            if mid.is_empty() {
+                continue;
+            }
+            let forbidden = item
+                .get("probe_forbidden")
+                .map(value_truthy)
+                .unwrap_or(false);
+            let mut state = parse_state(item.get("state")).unwrap_or_else(unknown_state);
+            let uptime_1h = parse_uptime_percent(item.get("uptime_1h"), true);
+            let uptime_24h = parse_uptime_percent(item.get("uptime_24h"), true);
+            let latency = parse_int(item.get("latency_ms"));
+            let mut headline = uptime_24h.or(uptime_1h);
+            if forbidden {
+                state = unknown_state();
+                headline = None;
+            }
+            report.models.insert(
+                mid.clone(),
+                ModelStatus {
+                    model: mid,
+                    uptime: headline,
+                    state,
+                    raw: String::new(),
+                    uptime_1h,
+                    uptime_24h,
+                    latency_ms: latency,
+                    tps: None,
+                    requests_7d: None,
+                    probe_forbidden: forbidden,
+                },
+            );
+        }
+    }
+
+    let states: Vec<&str> = report
+        .models
+        .values()
+        .map(|item| item.state.as_str())
+        .filter(|state| *state != "unknown")
+        .collect();
+    if report.gateway == "unknown" && !states.is_empty() {
+        if states.iter().all(|state| *state == "down") {
+            report.gateway = "down".to_string();
+        } else if states
+            .iter()
+            .any(|state| matches!(*state, "down" | "degraded"))
+        {
+            report.gateway = "degraded".to_string();
+        } else {
+            report.gateway = "up".to_string();
+        }
+    }
+    report.ok = true;
+    report.raw_excerpt = raw_excerpt.chars().take(MAX_EXCERPT).collect();
+    report
+}
+
+/// Разобрать `/api/usage.json`: `{models: {mid: {tps_1h, requests_7d, tokens_7d}}}`.
+pub fn parse_usage_json(payload: &Value) -> UsageMap {
+    let mut out = UsageMap::new();
+    let Some(object) = payload.as_object() else {
+        return out;
+    };
+    let Some(Value::Object(models)) = object.get("models") else {
+        return out;
+    };
+    for (mid, item) in models {
+        if mid.is_empty() {
+            continue;
+        }
+        let Some(item) = item.as_object() else {
+            continue;
+        };
+        let entry = UsageEntry {
+            tps: parse_float(item.get("tps_1h")),
+            requests_7d: parse_int(item.get("requests_7d")),
+            tokens_7d: parse_int(item.get("tokens_7d")),
+        };
+        if entry.tps.is_some() || entry.requests_7d.is_some() || entry.tokens_7d.is_some() {
+            out.insert(mid.clone(), entry);
+        }
+    }
+    out
+}
+
+/// Добавить скорость и объёмы из `/api/usage.json` в отчёт.
+pub fn merge_usage(report: &mut StatusReport, usage: &UsageMap, totals: Option<&Value>) {
+    if usage.is_empty() {
+        // Как в Python: без usage ничего не трогаем, даже итоги.
+        let _ = totals;
+        return;
+    }
+    for (mid, item) in report.models.iter_mut() {
+        let Some(entry) = usage.get(mid) else {
+            continue;
+        };
+        if let Some(tps) = entry.tps {
+            item.tps = Some(tps);
+        }
+        if let Some(requests) = entry.requests_7d {
+            item.requests_7d = Some(requests);
+        }
+    }
+    if let Some(Value::Object(totals)) = totals {
+        report.tps = parse_float(totals.get("tps_1h"));
+        report.success_1h = parse_uptime_percent(totals.get("success_1h"), true);
+    }
 }
 
 fn severity(state: &str) -> u8 {
@@ -495,6 +919,7 @@ fn walk_json(
     info: &mut GlobalInfo,
     depth: usize,
     allow_unknown: bool,
+    inside_model: bool,
 ) {
     if depth > 12 {
         return;
@@ -502,27 +927,64 @@ fn walk_json(
     match node {
         Value::Array(items) => {
             for item in items {
-                walk_json(item, lookup, found, info, depth + 1, allow_unknown);
+                walk_json(
+                    item,
+                    lookup,
+                    found,
+                    info,
+                    depth + 1,
+                    allow_unknown,
+                    inside_model,
+                );
             }
         }
         Value::Object(object) => {
-            if depth <= 1 {
+            let attrs = object.get("attributes").and_then(Value::as_object);
+            let candidate = first_value(object, &MODEL_KEYS)
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| {
+                    attrs
+                        .and_then(|map| first_value(map, &MODEL_KEYS))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                });
+            let uptime = first_value(object, &UPTIME_KEYS)
+                .and_then(|value| parse_uptime(Some(value)))
+                .or_else(|| {
+                    attrs
+                        .and_then(|map| first_value(map, &UPTIME_KEYS))
+                        .and_then(|value| parse_uptime(Some(value)))
+                });
+            let state = first_value(object, &STATE_KEYS)
+                .and_then(|value| parse_state(Some(value)))
+                .or_else(|| {
+                    attrs
+                        .and_then(|map| first_value(map, &STATE_KEYS))
+                        .and_then(|value| parse_state(Some(value)))
+                });
+            let is_model_record = candidate.is_some() && (uptime.is_some() || state.is_some());
+
+            if depth <= 1 && !inside_model && !is_model_record {
                 for key in ["uptime", "availability"] {
                     if info.uptime.is_none() {
                         info.uptime = parse_uptime(object.get(key));
                     }
                 }
                 for key in ["status", "indicator", "state", "health"] {
-                    if let Some(value) = object.get(key) {
+                    let Some(value) = object.get(key) else {
+                        continue;
+                    };
+                    if let Value::String(_) = value {
                         if let Some(state) = parse_state(Some(value)) {
                             info.gateway = Some(state);
-                        } else if depth == 0 {
-                            if let Value::Object(inner) = value {
-                                for inner_key in ["indicator", "status", "description"] {
-                                    if let Some(state) = parse_state(inner.get(inner_key)) {
-                                        info.gateway = Some(state);
-                                        break;
-                                    }
+                        }
+                    } else if let Value::Object(inner) = value {
+                        if depth == 0 {
+                            for inner_key in ["indicator", "status", "description"] {
+                                if let Some(state) = parse_state(inner.get(inner_key)) {
+                                    info.gateway = Some(state);
+                                    break;
                                 }
                             }
                         }
@@ -530,23 +992,7 @@ fn walk_json(
                 }
             }
 
-            let attrs = object.get("attributes").and_then(Value::as_object);
-            let candidate = first_value(object, &MODEL_KEYS)
-                .and_then(Value::as_str)
-                .or_else(|| attrs.and_then(|map| first_value(map, &MODEL_KEYS)).and_then(Value::as_str));
-            let uptime = first_value(object, &UPTIME_KEYS)
-                .and_then(|value| parse_uptime(Some(value)))
-                .or_else(|| {
-                    attrs.and_then(|map| first_value(map, &UPTIME_KEYS))
-                        .and_then(|value| parse_uptime(Some(value)))
-                });
-            let state = first_value(object, &STATE_KEYS)
-                .and_then(|value| parse_state(Some(value)))
-                .or_else(|| {
-                    attrs.and_then(|map| first_value(map, &STATE_KEYS))
-                        .and_then(|value| parse_state(Some(value)))
-                });
-            if let Some(candidate) = candidate {
+            if let Some(candidate) = candidate.as_deref() {
                 if uptime.is_some() || state.is_some() {
                     if let Some(mid) = match_model(candidate, lookup, allow_unknown) {
                         merge_model(found, &mid, uptime, state.as_deref(), candidate);
@@ -558,37 +1004,39 @@ fn walk_json(
                 match value {
                     Value::Object(inner) => {
                         let is_container = MODEL_CONTAINERS.contains(&key.as_str());
-                        let inner_uptime = first_value(inner, &UPTIME_KEYS)
-                            .and_then(|value| parse_uptime(Some(value)))
-                            .or_else(|| {
-                                inner
-                                    .get("attributes")
-                                    .and_then(Value::as_object)
-                                    .and_then(|map| first_value(map, &UPTIME_KEYS))
-                                    .and_then(|value| parse_uptime(Some(value)))
-                            });
-                        let inner_state = first_value(inner, &STATE_KEYS)
-                            .and_then(|value| parse_state(Some(value)))
-                            .or_else(|| {
-                                inner
-                                    .get("attributes")
-                                    .and_then(Value::as_object)
-                                    .and_then(|map| first_value(map, &STATE_KEYS))
-                                    .and_then(|value| parse_state(Some(value)))
-                            });
-                        if inner_uptime.is_some() || inner_state.is_some() {
-                            if let Some(mid) =
-                                match_model(key, lookup, allow_unknown || is_container)
-                            {
+                        let mut mid = None;
+                        if is_container || plausible_model(key) {
+                            mid = match_model(key, lookup, allow_unknown || is_container);
+                        }
+                        let inner_attrs = inner.get("attributes").and_then(Value::as_object);
+                        let mut inner_uptime = first_value(inner, &UPTIME_KEYS)
+                            .and_then(|value| parse_uptime(Some(value)));
+                        let mut inner_state = first_value(inner, &STATE_KEYS)
+                            .and_then(|value| parse_state(Some(value)));
+                        if let Some(attrs) = inner_attrs {
+                            if inner_uptime.is_none() {
+                                inner_uptime = first_value(attrs, &UPTIME_KEYS)
+                                    .and_then(|value| parse_uptime(Some(value)));
+                            }
+                            if inner_state.is_none() {
+                                inner_state = first_value(attrs, &STATE_KEYS)
+                                    .and_then(|value| parse_state(Some(value)));
+                            }
+                        }
+                        if let Some(mid) = mid.as_deref() {
+                            if inner_uptime.is_some() || inner_state.is_some() {
                                 merge_model(
                                     found,
-                                    &mid,
+                                    mid,
                                     inner_uptime,
                                     inner_state.as_deref(),
                                     key,
                                 );
                             }
                         }
+                        let child_is_model = inside_model
+                            || mid.is_some()
+                            || (!is_container && plausible_model(key));
                         walk_json(
                             value,
                             lookup,
@@ -596,6 +1044,7 @@ fn walk_json(
                             info,
                             depth + 1,
                             allow_unknown || is_container,
+                            child_is_model,
                         );
                     }
                     Value::Array(_) => {
@@ -607,6 +1056,7 @@ fn walk_json(
                             info,
                             depth + 1,
                             allow_unknown || is_container,
+                            inside_model,
                         );
                     }
                     _ => {}
@@ -656,7 +1106,7 @@ fn html_unescape(text: &str) -> String {
 
 fn visible_text(text: &str) -> String {
     let mut out = text.to_string();
-    for pattern in [r"(?is)<script\b.*?</script>", r"(?is)<style\b.*?</style>"] {
+    for pattern in [r"(?is)<script\b.*?</script[^>]*>", r"(?is)<style\b.*?</style[^>]*>"] {
         if let Ok(re) = Regex::new(pattern) {
             out = re.replace_all(&out, " ").to_string();
         }
@@ -685,10 +1135,109 @@ fn embedded_json(text: &str) -> Vec<Value> {
     out
 }
 
+fn floor_boundary(text: &str, index: usize) -> usize {
+    let mut index = index.min(text.len());
+    while index > 0 && !text.is_char_boundary(index) {
+        index -= 1;
+    }
+    index
+}
+
+fn chars_before(text: &str, index: usize, count: usize) -> usize {
+    let index = floor_boundary(text, index);
+    text[..index]
+        .char_indices()
+        .rev()
+        .take(count)
+        .last()
+        .map(|(start, _)| start)
+        .unwrap_or(0)
+}
+
+fn chars_after(text: &str, index: usize, count: usize) -> usize {
+    let index = floor_boundary(text, index);
+    text[index..]
+        .char_indices()
+        .nth(count)
+        .map(|(offset, _)| index + offset)
+        .unwrap_or(text.len())
+}
+
+/// Нижний регистр текста с картой обратно в байтовые границы оригинала.
+/// Нужен, чтобы поиск был регистронезависимым, а срезы - по `char`-границам.
+struct PlainMap {
+    plain: String,
+    low: String,
+    boundaries: Vec<(usize, usize)>,
+}
+
+impl PlainMap {
+    fn new(plain: String) -> Self {
+        let mut low = String::with_capacity(plain.len());
+        let mut boundaries = Vec::new();
+        for (plain_pos, ch) in plain.char_indices() {
+            boundaries.push((low.len(), plain_pos));
+            for lower in ch.to_lowercase() {
+                low.push(lower);
+            }
+        }
+        boundaries.push((low.len(), plain.len()));
+        Self {
+            plain,
+            low,
+            boundaries,
+        }
+    }
+
+    fn to_plain(&self, low_pos: usize) -> usize {
+        match self
+            .boundaries
+            .binary_search_by_key(&low_pos, |(low, _)| *low)
+        {
+            Ok(index) => self.boundaries[index].1,
+            Err(index) => self
+                .boundaries
+                .get(index)
+                .map(|(_, plain)| *plain)
+                .unwrap_or(self.plain.len()),
+        }
+    }
+
+    fn to_low(&self, plain_pos: usize) -> usize {
+        match self
+            .boundaries
+            .binary_search_by_key(&plain_pos, |(_, plain)| *plain)
+        {
+            Ok(index) => self.boundaries[index].0,
+            Err(index) => self
+                .boundaries
+                .get(index)
+                .map(|(low, _)| *low)
+                .unwrap_or(self.low.len()),
+        }
+    }
+
+    fn find_all(&self, needle: &str, limit: usize) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        let mut offset = 0usize;
+        while let Some(found) = self.low.get(offset..).and_then(|tail| tail.find(needle)) {
+            let start = offset + found;
+            let end = start + needle.len();
+            out.push((self.to_plain(start), self.to_plain(end)));
+            offset = start + 1;
+            if out.len() >= limit {
+                break;
+            }
+        }
+        out
+    }
+}
+
 fn percent_near(text: &str, start: usize, end: usize, limit: usize) -> Option<f64> {
-    let window_start = start.saturating_sub(120);
-    let window_end = text.len().min(end + 400).min(limit);
-    if window_start >= window_end || !text.is_char_boundary(window_start) || !text.is_char_boundary(window_end) {
+    let window_start = chars_before(text, start, 120);
+    let limit = if limit == 0 { text.len() } else { limit };
+    let window_end = chars_after(text, end, 400).min(limit);
+    if window_start >= window_end {
         return None;
     }
     let window = &text[window_start..window_end];
@@ -749,8 +1298,9 @@ fn state_near(text: &str) -> Option<&'static str> {
     None
 }
 
-fn row_end(low: &str, end: usize, known: &[String], current: &str) -> usize {
-    let mut limit = low.len();
+fn row_end(map: &PlainMap, end: usize, known: &[String], current: &str) -> usize {
+    let mut limit = map.plain.len();
+    let low_end = map.to_low(end);
     for other in known {
         if other == current {
             continue;
@@ -760,8 +1310,12 @@ fn row_end(low: &str, end: usize, known: &[String], current: &str) -> usize {
             if needle.chars().count() < 3 {
                 continue;
             }
-            if let Some(found) = low.get(end..).and_then(|tail| tail.find(&needle)) {
-                limit = limit.min(end + found);
+            if let Some(found) = map
+                .low
+                .get(low_end..)
+                .and_then(|tail| tail.find(&needle))
+            {
+                limit = limit.min(map.to_plain(low_end + found));
             }
         }
     }
@@ -774,8 +1328,8 @@ fn parse_text(
     found: &mut BTreeMap<String, ModelStatus>,
     info: &mut GlobalInfo,
 ) {
-    let plain = visible_text(text);
-    let low = plain.to_lowercase();
+    let map = PlainMap::new(visible_text(text));
+    let plain = &map.plain;
     for mid in known {
         let mut positions = Vec::new();
         for variant in variants(mid) {
@@ -783,15 +1337,7 @@ fn parse_text(
             if needle.chars().count() < 3 {
                 continue;
             }
-            let mut offset = 0;
-            while let Some(found_at) = low.get(offset..).and_then(|tail| tail.find(&needle)) {
-                let start = offset + found_at;
-                positions.push((start, start + needle.len()));
-                offset = start + 1;
-                if positions.len() >= 40 {
-                    break;
-                }
-            }
+            positions.extend(map.find_all(&needle, 40));
         }
         if positions.is_empty() {
             continue;
@@ -800,14 +1346,11 @@ fn parse_text(
         let mut best_uptime: Option<f64> = None;
         let mut best_state: Option<&str> = None;
         for (start, end) in positions {
-            let limit = row_end(&low, end, known, mid);
-            let uptime = percent_near(&plain, start, end, limit);
-            let state_start = start.saturating_sub(40);
-            let state_end = plain.len().min(end + 300).min(limit);
-            if state_start < state_end
-                && plain.is_char_boundary(state_start)
-                && plain.is_char_boundary(state_end)
-            {
+            let limit = row_end(&map, end, known, mid);
+            let uptime = percent_near(plain, start, end, limit);
+            let state_start = chars_before(plain, start, 40);
+            let state_end = chars_after(plain, end, 300).min(limit);
+            if state_start < state_end {
                 if let Some(state) = state_near(&plain[state_start..state_end]) {
                     if severity(state) >= severity(best_state.unwrap_or("unknown")) {
                         best_state = Some(state);
@@ -830,7 +1373,7 @@ fn parse_text(
         if let Ok(re) = Regex::new(
             r"(?i)([a-z0-9][a-z0-9._:/+-]{2,})\s*(?:[-–:|]\s*)?(\d{1,3}(?:[.,]\d+)?)\s*%",
         ) {
-            for capture in re.captures_iter(&plain) {
+            for capture in re.captures_iter(plain) {
                 let Some(mid) = capture.get(1).map(|found| found.as_str()) else {
                     continue;
                 };
@@ -838,9 +1381,9 @@ fn parse_text(
                     continue;
                 }
                 let raw = capture.get(0).map(|found| found.as_str()).unwrap_or(mid);
-                let uptime = capture
-                    .get(2)
-                    .and_then(|value| parse_uptime(Some(&Value::String(value.as_str().to_string()))));
+                let uptime = capture.get(2).and_then(|value| {
+                    parse_uptime_percent(Some(&Value::String(value.as_str().to_string())), true)
+                });
                 merge_model(found, mid, uptime, None, raw);
             }
         }
@@ -849,13 +1392,20 @@ fn parse_text(
     if info.uptime.is_none() {
         for keyword in ["uptime", "доступность", "availability"] {
             let mut offset = 0;
-            while let Some(found_at) = low.get(offset..).and_then(|tail| tail.find(keyword)) {
-                let start = offset + found_at;
-                if let Some(value) = percent_near(&plain, start, start + keyword.len(), plain.len()) {
+            while let Some(found_at) = map
+                .low
+                .get(offset..)
+                .and_then(|tail| tail.find(keyword))
+            {
+                let start_low = offset + found_at;
+                let end_low = start_low + keyword.len();
+                let start = map.to_plain(start_low);
+                let end = map.to_plain(end_low);
+                if let Some(value) = percent_near(plain, start, end, plain.len()) {
                     info.uptime = Some(value);
                     break;
                 }
-                offset = start + 1;
+                offset = start_low + 1;
             }
             if info.uptime.is_some() {
                 break;
@@ -864,7 +1414,7 @@ fn parse_text(
     }
 
     if found.is_empty() {
-        if let Some(state) = state_near(&plain) {
+        if let Some(state) = state_near(plain) {
             info.gateway = Some(state.to_string());
         }
     }
@@ -880,12 +1430,12 @@ pub fn parse(text: &str, known: &[String]) -> StatusReport {
     match serde_json::from_str::<Value>(text) {
         Ok(data) => {
             parsed = true;
-            walk_json(&data, &lookup, &mut found, &mut info, 0, false);
+            walk_json(&data, &lookup, &mut found, &mut info, 0, false, false);
         }
         Err(_) => {
             for item in embedded_json(text) {
                 parsed = true;
-                walk_json(&item, &lookup, &mut found, &mut info, 0, false);
+                walk_json(&item, &lookup, &mut found, &mut info, 0, false, false);
             }
             if !text.trim().is_empty() {
                 parse_text(text, known, &mut found, &mut info);
@@ -926,9 +1476,7 @@ pub fn parse(text: &str, known: &[String]) -> StatusReport {
     }
 
     let mut report = StatusReport {
-        fetched_at: String::new(),
         ok: parsed,
-        error: String::new(),
         gateway,
         uptime,
         models: found,
@@ -939,6 +1487,7 @@ pub fn parse(text: &str, known: &[String]) -> StatusReport {
             .chars()
             .take(MAX_EXCERPT)
             .collect(),
+        ..StatusReport::default()
     };
     if !parsed {
         report.error = "страница статуса пуста".to_string();
@@ -946,23 +1495,41 @@ pub fn parse(text: &str, known: &[String]) -> StatusReport {
     report
 }
 
-/// Скачать страницу: `(текст, ошибка)`, ошибка не бросается.
-pub fn fetch(timeout: Duration) -> (Option<String>, String) {
-    let target = url();
+fn truncate_bytes(mut text: String, limit: usize) -> String {
+    if text.len() <= limit {
+        return text;
+    }
+    let mut end = limit;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text
+}
+
+/// Адрес JSON API рядом со страницей статуса (корень сайта).
+pub fn api_url(path: &str) -> String {
+    let base = url();
+    let Some((scheme, rest)) = base.split_once("://") else {
+        return path.to_string();
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if host.is_empty() {
+        return path.to_string();
+    }
+    format!("{scheme}://{host}{path}")
+}
+
+fn fetch_text(target: &str, timeout: Duration) -> (Option<String>, String) {
     if target.is_empty() {
         return (None, "адрес статуса не задан".to_string());
     }
     let headers = [(
         "Accept",
-        "text/html,application/json;q=0.9,*/*;q=0.8",
+        "application/json,text/html;q=0.9,*/*;q=0.8",
     )];
-    match http::get(&target, &headers, timeout) {
-        Ok(mut text) => {
-            if text.len() > MAX_BYTES {
-                text.truncate(MAX_BYTES);
-            }
-            (Some(text), String::new())
-        }
+    match http::get(target, &headers, timeout) {
+        Ok(text) => (Some(truncate_bytes(text, MAX_BYTES)), String::new()),
         Err(error) => {
             let message = match error.status {
                 Some(code) => format!("HTTP {code}"),
@@ -971,6 +1538,87 @@ pub fn fetch(timeout: Duration) -> (Option<String>, String) {
             (None, message)
         }
     }
+}
+
+/// Скачать страницу: `(текст, ошибка)`, ошибка не бросается.
+pub fn fetch(timeout: Duration) -> (Option<String>, String) {
+    fetch_text(&url(), timeout)
+}
+
+fn fetch_json(path: &str, timeout: Duration) -> (Option<Value>, Option<String>, String) {
+    let (text, error) = fetch_text(&api_url(path), timeout);
+    let Some(text) = text else {
+        return (None, None, error);
+    };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(value @ Value::Object(_)) => (Some(value), Some(text), String::new()),
+        Ok(_) => (None, Some(text), "JSON: не объект".to_string()),
+        Err(error) => (None, Some(text), format!("JSON: {error}")),
+    }
+}
+
+/// Скачать `/api/status.json`. Возвращает `(payload, текст, ошибка)`.
+pub fn fetch_status_json(timeout: Duration) -> (Option<Value>, Option<String>, String) {
+    fetch_json(STATUS_JSON_PATH, timeout)
+}
+
+/// Скачать `/api/usage.json`. Ошибка не критична для статуса.
+pub fn fetch_usage_json(timeout: Duration) -> (Option<Value>, String) {
+    let (payload, _text, error) = fetch_json(USAGE_JSON_PATH, timeout);
+    (payload, error)
+}
+
+/// Свежий отчёт: JSON API, при неудаче - HTML страницы.
+pub fn fetch_report(timeout: Duration, known: &[String]) -> (Option<StatusReport>, String) {
+    let (payload, text, error) = fetch_status_json(timeout);
+    if let Some(payload) = payload {
+        let excerpt = text
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut report = parse_status_json(&payload, "", &excerpt);
+        let (usage_payload, _usage_error) = fetch_usage_json(timeout);
+        if let Some(usage_payload) = usage_payload {
+            let usage = parse_usage_json(&usage_payload);
+            merge_usage(&mut report, &usage, usage_payload.get("totals"));
+        }
+        return (Some(report), String::new());
+    }
+
+    let (text, html_error) = fetch(timeout);
+    if let Some(text) = text {
+        let mut report = parse(&text, known);
+        report.source = "html".to_string();
+        return (Some(report), String::new());
+    }
+    let message = if !error.is_empty() {
+        error
+    } else if !html_error.is_empty() {
+        html_error
+    } else {
+        "нет ответа".to_string()
+    };
+    (None, message)
+}
+
+/// В тестах не ходим в сеть: ожидание таймаута замедляет весь прогон.
+pub fn network_allowed() -> bool {
+    let flag = std::env::var(ENV_FLAG)
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if matches!(flag.as_str(), "1" | "true" | "yes" | "on") {
+        return true;
+    }
+    if cfg!(test) {
+        return false;
+    }
+    let under_test_binary = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.file_name().is_some_and(|name| name == "deps")))
+        .unwrap_or(false);
+    !under_test_binary
 }
 
 pub fn load(path: &Path) -> Option<StatusReport> {
@@ -1024,14 +1672,17 @@ pub fn save(path: &Path, report: &StatusReport) -> bool {
     }
 }
 
-/// Обновить кеш, если прошёл новый 10-минутный интервал.
-pub fn refresh_if_due(
+fn refresh_if_due_with<F>(
     paths: &AppPaths,
     force: bool,
     known: &[String],
     now: DateTime<Local>,
     timeout: Duration,
-) -> Option<StatusReport> {
+    fetch: F,
+) -> Option<StatusReport>
+where
+    F: FnOnce(Duration, &[String]) -> (Option<StatusReport>, String),
+{
     if !enabled() {
         return None;
     }
@@ -1039,13 +1690,18 @@ pub fn refresh_if_due(
     if !force && !due(current.as_ref(), now, INTERVAL) {
         return current;
     }
-    let (text, error) = fetch(timeout);
+
+    let (report, error) = fetch(timeout, known);
     let moment = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-    if let Some(text) = text {
-        let mut report = parse(&text, known);
+    if let Some(mut report) = report {
         report.fetched_at = moment;
         report.ok = true;
         save(&paths.status_cache(), &report);
+        let source = if report.source.is_empty() {
+            "html".to_string()
+        } else {
+            report.source.clone()
+        };
         debug::event(
             "status",
             "статус обновлён",
@@ -1059,31 +1715,60 @@ pub fn refresh_if_due(
                         .map(|value| value.to_string())
                         .unwrap_or_else(|| "-".to_string()),
                 ),
+                ("source", &source),
             ],
         );
         Some(report)
     } else {
-        let previous = current;
+        let message = if error.is_empty() {
+            "нет ответа".to_string()
+        } else {
+            error
+        };
         let mut report = StatusReport {
             fetched_at: moment,
             ok: false,
-            error: error.clone(),
-            ..StatusReport::new()
+            error: message.clone(),
+            ..StatusReport::default()
         };
-        if let Some(previous) = previous {
+        if let Some(previous) = current {
+            // Последний удачный снимок остаётся в кеше: интерфейс показывает
+            // его с пометкой «нет связи», а sync не делает выводов.
             report.gateway = previous.gateway;
             report.uptime = previous.uptime;
             report.models = previous.models;
             report.raw_excerpt = previous.raw_excerpt;
+            report.source = previous.source;
+            report.tps = previous.tps;
+            report.success_1h = previous.success_1h;
+            report.updated = previous.updated;
         }
         save(&paths.status_cache(), &report);
         debug::warn(
             "status",
             "страница статуса недоступна",
-            &[("error", &error)],
+            &[("error", &message)],
         );
         Some(report)
     }
+}
+
+/// Обновить кеш, если прошёл новый 10-минутный интервал.
+pub fn refresh_if_due(
+    paths: &AppPaths,
+    force: bool,
+    known: &[String],
+    now: DateTime<Local>,
+    timeout: Duration,
+) -> Option<StatusReport> {
+    if !network_allowed() {
+        // Под тестами статус выключен: реальный кеш пользователя не должен
+        // влиять на правки конфига в чужом прогоне.
+        return None;
+    }
+    refresh_if_due_with(paths, force, known, now, timeout, |timeout, known| {
+        fetch_report(timeout, known)
+    })
 }
 
 fn gateway_text(gateway: &str) -> &'static str {
@@ -1107,6 +1792,30 @@ fn age_text(seconds: i64) -> String {
     }
 }
 
+fn format_g(value: f64) -> String {
+    if !value.is_finite() {
+        return value.to_string();
+    }
+    if value == 0.0 {
+        return "0".to_string();
+    }
+    let abs = value.abs();
+    if !(1e-4..1e6).contains(&abs) {
+        return format!("{value:e}");
+    }
+    let exponent = abs.log10().floor() as i32;
+    let decimals = (5 - exponent).max(0) as usize;
+    let formatted = format!("{value:.decimals$}");
+    if formatted.contains('.') {
+        formatted
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    } else {
+        formatted
+    }
+}
+
 pub fn short_status(report: Option<&StatusReport>) -> String {
     let Some(report) = report else {
         return "статус=нет данных".to_string();
@@ -1116,7 +1825,10 @@ pub fn short_status(report: Option<&StatusReport>) -> String {
     }
     let mut parts = vec![format!("статус={}", gateway_text(&report.gateway))];
     if let Some(uptime) = report.uptime {
-        parts.push(format!("uptime={uptime}%"));
+        parts.push(format!("uptime={}%", format_g(uptime)));
+    }
+    if let Some(tps) = report.tps {
+        parts.push(format!("tps={}", format_g(tps)));
     }
     let down = down_models(Some(report)).len();
     if down > 0 {
@@ -1137,13 +1849,19 @@ pub fn status_line(report: Option<&StatusReport>, now: DateTime<Local>) -> Strin
         };
         let mut line = format!("статус шлюза: нет связи ({detail})");
         if let Some(uptime) = report.uptime {
-            line.push_str(&format!(", последний uptime {uptime}%"));
+            line.push_str(&format!(", последний uptime {}%", format_g(uptime)));
         }
         return line;
     }
     let mut parts = vec![format!("статус шлюза: {}", gateway_text(&report.gateway))];
     if let Some(uptime) = report.uptime {
-        parts.push(format!("uptime {uptime}%"));
+        parts.push(format!("uptime {}%", format_g(uptime)));
+    }
+    if let Some(tps) = report.tps {
+        parts.push(format!("скорость {} t/s", format_g(tps)));
+    }
+    if let Some(success) = report.success_1h {
+        parts.push(format!("успешность {}%", format_g(success)));
     }
     if !report.models.is_empty() {
         parts.push(format!("моделей {}", report.models.len()));
@@ -1162,6 +1880,10 @@ pub fn status_line(report: Option<&StatusReport>, now: DateTime<Local>) -> Strin
 
 pub fn is_down(info: &ModelStatus) -> bool {
     info.state == "down" || info.uptime.map(|uptime| uptime < 50.0).unwrap_or(false)
+}
+
+pub fn model_status<'a>(report: Option<&'a StatusReport>, mid: &str) -> Option<&'a ModelStatus> {
+    report?.models.get(mid)
 }
 
 pub fn is_up(info: &ModelStatus) -> bool {
@@ -1294,6 +2016,20 @@ pub fn plan(
     now: DateTime<Local>,
     hide_after: Option<f64>,
 ) -> Plan {
+    plan_with_keep(report, live, cfg_models, state, now, hide_after, &[])
+}
+
+/// Как [`plan`], но дополнительные модели из `keep` (основная и малая)
+/// никогда не прячутся.
+pub fn plan_with_keep(
+    report: Option<&StatusReport>,
+    live: &[String],
+    cfg_models: &[String],
+    state: HiddenState,
+    now: DateTime<Local>,
+    hide_after: Option<f64>,
+    keep: &[String],
+) -> Plan {
     let mut result = Plan {
         state: state.clone(),
         ..Plan::default()
@@ -1374,9 +2110,13 @@ pub fn plan(
     }
 
     let primary = refs::primary_model(live.iter().cloned());
+    let mut protected: HashSet<&str> = keep.iter().map(String::as_str).collect();
+    if let Some(primary) = primary.as_deref() {
+        protected.insert(primary);
+    }
     let mut hide = Vec::new();
     for mid in candidates {
-        if Some(&mid) == primary.as_ref() {
+        if protected.contains(mid.as_str()) {
             continue;
         }
         if cfg_set.len().saturating_sub(hide.len()) <= 1 {
@@ -1423,6 +2163,7 @@ mod tests {
                             uptime: Some(*uptime),
                             state: state.to_string(),
                             raw: String::new(),
+                            ..ModelStatus::default()
                         },
                     )
                 })
@@ -1745,5 +2486,268 @@ mod tests {
             ..StatusReport::new()
         };
         assert!(status_line(Some(&failed), at(19, 10)).contains("timeout"));
+    }
+
+    #[test]
+    fn parses_status_json_with_usage_fields() {
+        let payload = serde_json::json!({
+            "overall": "up",
+            "uptime": {"d24": 1, "h1": 1},
+            "median_latency_ms": 1234,
+            "updated": 123,
+            "models": [
+                {"id": "qwen-max", "state": "up", "uptime_24h": 1, "uptime_1h": "1%"},
+                {"id": "deepseek-v4.1-flash", "state": "up", "uptime_1h": 99.5,
+                 "uptime_24h": 99.5, "latency_ms": "321", "probe_forbidden": true}
+            ]
+        });
+        let report = parse_status_json(&payload, "2026-12-10T19:10:00+00:00", "raw");
+        assert!(report.ok);
+        assert_eq!(report.source, "api");
+        assert_eq!(report.updated, Some(123));
+        assert_eq!(report.gateway, "up");
+        assert_eq!(report.uptime, Some(1.0));
+        let qwen = &report.models["qwen-max"];
+        assert_eq!(qwen.uptime_24h, Some(1.0));
+        assert_eq!(qwen.uptime_1h, Some(1.0));
+        assert_eq!(qwen.latency_ms, None);
+        let forbidden = &report.models["deepseek-v4.1-flash"];
+        assert_eq!(forbidden.state, "unknown");
+        assert_eq!(forbidden.uptime, None);
+        assert_eq!(forbidden.uptime_1h, Some(99.5));
+        assert_eq!(forbidden.latency_ms, Some(321));
+        assert!(forbidden.probe_forbidden);
+
+        let busy = parse_status_json(&serde_json::json!({"overall": "busy"}), "", "");
+        assert_eq!(busy.gateway, "degraded");
+        let derived = parse_status_json(
+            &serde_json::json!({"models": [
+                {"id": "a", "state": "down"},
+                {"id": "b", "state": "degraded"}
+            ]}),
+            "",
+            "",
+        );
+        assert_eq!(derived.gateway, "degraded");
+        let all_down = parse_status_json(
+            &serde_json::json!({"models": [{"id": "a", "state": "down"}]}),
+            "",
+            "",
+        );
+        assert_eq!(all_down.gateway, "down");
+    }
+
+    #[test]
+    fn parse_uptime_and_number_edges() {
+        assert_eq!(parse_uptime(Some(&Value::from(1))), Some(1.0));
+        assert_eq!(parse_uptime(Some(&Value::from(0.5))), Some(50.0));
+        assert_eq!(parse_uptime(Some(&Value::from(0.0))), Some(0.0));
+        assert_eq!(
+            parse_uptime(Some(&Value::String("1%".to_string()))),
+            Some(1.0)
+        );
+        assert_eq!(
+            parse_uptime(Some(&Value::String("100 %".to_string()))),
+            Some(100.0)
+        );
+        assert_eq!(parse_uptime(Some(&Value::from(101))), None);
+        assert_eq!(parse_uptime(Some(&Value::from(-1))), None);
+        assert_eq!(
+            parse_uptime(Some(&Value::String("NaN".to_string()))),
+            None
+        );
+        assert_eq!(parse_uptime(Some(&Value::Bool(true))), None);
+        assert_eq!(
+            parse_float(Some(&Value::String(" 12,5 ".to_string()))),
+            Some(12.5)
+        );
+        assert_eq!(parse_float(Some(&Value::String("inf".to_string()))), None);
+        assert_eq!(parse_int(Some(&Value::from(3.9))), Some(3));
+        assert_eq!(
+            parse_state(Some(&Value::String("none".to_string()))),
+            Some("up".to_string())
+        );
+    }
+
+    #[test]
+    fn usage_json_merges_speed_and_totals() {
+        let payload = serde_json::json!({
+            "models": {
+                "qwen-max": {"tps_1h": 26.3, "requests_7d": 410486, "tokens_7d": 123},
+                "ignored": {"tps_1h": 5.0},
+                "empty": {}
+            },
+            "totals": {"tps_1h": 9.0, "success_1h": "66,3%"}
+        });
+        let mut report = report(&[("qwen-max", 98.0, "up"), ("kimi-k3", 90.0, "up")]);
+        let usage = parse_usage_json(&payload);
+        assert_eq!(usage.len(), 2);
+        assert_eq!(usage["qwen-max"].tokens_7d, Some(123));
+        merge_usage(&mut report, &usage, payload.get("totals"));
+        assert_eq!(report.models["qwen-max"].tps, Some(26.3));
+        assert_eq!(report.models["qwen-max"].requests_7d, Some(410486));
+        assert_eq!(report.models["kimi-k3"].tps, None);
+        assert_eq!(report.tps, Some(9.0));
+        assert_eq!(report.success_1h, Some(66.3));
+
+        let mut untouched = report.clone();
+        untouched.tps = None;
+        untouched.success_1h = None;
+        merge_usage(&mut untouched, &UsageMap::new(), payload.get("totals"));
+        assert_eq!(untouched.tps, None);
+        assert_eq!(untouched.success_1h, None);
+    }
+
+    #[test]
+    fn script_end_tag_with_attributes_is_stripped() {
+        let text = "<script>var dead = 'qwen-max 0%';</script foo=\"bar\">\
+            <p>qwen-max 99% operational</p>";
+        let parsed = parse(text, &known(&["qwen-max"]));
+        assert_eq!(parsed.models["qwen-max"].uptime, Some(99.0));
+        assert_eq!(parsed.models["qwen-max"].state, "up");
+    }
+
+    #[test]
+    fn all_systems_phrase_without_models() {
+        let parsed = parse("All systems operational", &[]);
+        assert_eq!(parsed.gateway, "up");
+        assert!(parsed.models.is_empty());
+        let unknown = parse("<div>no models here</div>", &[]);
+        assert!(unknown.models.is_empty());
+        assert_eq!(unknown.gateway, "unknown");
+    }
+
+    #[test]
+    fn utf8_offsets_and_excerpt_truncation_do_not_panic() {
+        let text = format!("{}qwen-max 99,5% работает", "новости ".repeat(30));
+        let parsed = parse(&text, &known(&["qwen-max"]));
+        assert_eq!(parsed.models["qwen-max"].uptime, Some(99.5));
+        assert_eq!(parsed.models["qwen-max"].state, "up");
+
+        assert_eq!(truncate_bytes("привет".to_string(), 3), "п");
+        let payload = serde_json::json!({
+            "ok": true,
+            "raw_excerpt": "я".repeat(MAX_EXCERPT + 100),
+            "models": {"m": {"state": "up", "raw": "я".repeat(350)}}
+        });
+        let report = StatusReport::from_value(&payload);
+        assert_eq!(report.raw_excerpt.chars().count(), MAX_EXCERPT);
+        assert_eq!(report.models["m"].raw.chars().count(), 300);
+        assert_eq!(report.models["m"].uptime_1h, None);
+    }
+
+    #[test]
+    fn short_status_and_status_line_include_speed_and_success() {
+        let mut parsed = report(&[
+            ("qwen-max", 98.0, "up"),
+            ("kimi-k3", 10.0, "down"),
+        ]);
+        parsed.uptime = Some(99.5);
+        parsed.tps = Some(12.25);
+        parsed.success_1h = Some(66.3);
+        parsed.fetched_at = at(19, 5).to_rfc3339();
+        let short = short_status(Some(&parsed));
+        assert!(short.contains("статус=работает"), "{short}");
+        assert!(short.contains("uptime=99.5%"), "{short}");
+        assert!(short.contains("tps=12.25"), "{short}");
+        assert!(short.contains("недоступно=1"), "{short}");
+        let line = status_line(Some(&parsed), at(19, 10));
+        assert!(line.contains("скорость 12.25 t/s"), "{line}");
+        assert!(line.contains("успешность 66.3%"), "{line}");
+        assert!(line.contains("моделей 2"), "{line}");
+        assert!(line.contains("доступно 1, недоступно 1"), "{line}");
+        assert!(line.contains("обновлён 5 мин назад"), "{line}");
+    }
+
+    #[test]
+    fn refresh_failure_keeps_previous_details() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(tmp.path().join("opencode.json"), tmp.path().join("cache"));
+        paths.ensure_cache().unwrap();
+        let mut successful = parse_status_json(
+            &serde_json::json!({
+                "overall": "up",
+                "uptime": {"d24": 97.5},
+                "updated": 42,
+                "models": [{"id": "qwen-max", "state": "up", "uptime_24h": 97.5}]
+            }),
+            "",
+            "",
+        );
+        successful.source = "api".to_string();
+        successful.tps = Some(15.5);
+        successful.success_1h = Some(88.8);
+        let first = refresh_if_due_with(
+            &paths,
+            true,
+            &known(&["qwen-max"]),
+            at(19, 0),
+            Duration::from_secs(1),
+            |_, _| (Some(successful.clone()), String::new()),
+        )
+        .unwrap();
+        assert!(first.ok);
+        assert_eq!(first.fetched_at, at(19, 0).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+
+        let failed = refresh_if_due_with(
+            &paths,
+            true,
+            &known(&["qwen-max"]),
+            at(19, 10),
+            Duration::from_secs(1),
+            |_, _| (None, "сеть: timeout".to_string()),
+        )
+        .unwrap();
+        assert!(!failed.ok);
+        assert!(failed.error.contains("timeout"));
+        assert_eq!(failed.gateway, "up");
+        assert_eq!(failed.uptime, Some(97.5));
+        assert_eq!(failed.models["qwen-max"].uptime, Some(97.5));
+        assert_eq!(failed.source, "api");
+        assert_eq!(failed.tps, Some(15.5));
+        assert_eq!(failed.success_1h, Some(88.8));
+        assert_eq!(failed.updated, Some(42));
+        let loaded = load(&paths.status_cache()).unwrap();
+        assert!(!loaded.ok);
+        assert_eq!(loaded.tps, Some(15.5));
+        assert_eq!(loaded.models["qwen-max"].uptime, Some(97.5));
+    }
+
+    #[test]
+    fn api_url_uses_site_root() {
+        static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = ENV_LOCK.lock().unwrap();
+        let previous = std::env::var(ENV_URL).ok();
+        std::env::set_var(ENV_URL, "https://example.test/status?x=1");
+        assert_eq!(
+            api_url(STATUS_JSON_PATH),
+            "https://example.test/api/status.json"
+        );
+        assert_eq!(
+            api_url(USAGE_JSON_PATH),
+            "https://example.test/api/usage.json"
+        );
+        match previous {
+            Some(value) => std::env::set_var(ENV_URL, value),
+            None => std::env::remove_var(ENV_URL),
+        }
+        let previous_flag = std::env::var(ENV_FLAG).ok();
+        std::env::set_var(ENV_FLAG, "1");
+        assert!(network_allowed());
+        std::env::set_var(ENV_FLAG, "0");
+        assert!(!network_allowed());
+        match previous_flag {
+            Some(value) => std::env::set_var(ENV_FLAG, value),
+            None => std::env::remove_var(ENV_FLAG),
+        }
+    }
+
+    #[test]
+    fn format_g_matches_python_style() {
+        assert_eq!(format_g(0.0), "0");
+        assert_eq!(format_g(99.95), "99.95");
+        assert_eq!(format_g(12.25), "12.25");
+        assert_eq!(format_g(100.0), "100");
+        assert_eq!(format_g(123456.0), "123456");
     }
 }

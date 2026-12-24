@@ -8,10 +8,15 @@ use std::collections::HashSet;
 
 use serde_json::Value;
 
-pub const PRIMARY_PREFS: [&str; 3] = ["deepseek-v4-1-flash", "deepseek-v4-flash", "deepseek-v4-pro"];
+pub const PRIMARY_PREFS: [&str; 5] = [
+    "deepseek-v4.1-flash-1017",
+    "deepseek-v4.1-flash",
+    "deepseek-v4-1-flash",
+    "deepseek-v4-flash",
+    "deepseek-v4-pro",
+];
 
-/// Идентификатор основной модели: сначала разумные дефолты шлюза.
-pub fn primary_model<I, S>(models: I) -> Option<String>
+fn primary_model_plain<I, S>(models: I) -> Option<String>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
@@ -38,6 +43,43 @@ where
         }
     }
     ids.first().cloned()
+}
+
+/// Идентификатор основной модели: сначала разумные дефолты шлюза.
+pub fn primary_model<I, S>(models: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    primary_model_plain(models)
+}
+
+/// Как [`primary_model`], но с отчётом статуса: при живом отчёте модель
+/// выбирает [`crate::picker::choose`] по uptime, скорости и классу.
+pub fn primary_model_with_report<I, S>(
+    models: I,
+    report: Option<&crate::picker::Report>,
+) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let ids: Vec<String> = models
+        .into_iter()
+        .map(|model| model.as_ref().to_string())
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    if let Some(report) = report {
+        if report.ok {
+            let (chosen, _small) = crate::picker::choose(&ids, Some(report));
+            if let Some(chosen) = chosen {
+                return Some(chosen);
+            }
+        }
+    }
+    primary_model_plain(ids)
 }
 
 fn skip_noise(raw: &[u8], mut i: usize) -> usize {
@@ -141,11 +183,31 @@ pub fn member_value_span(raw: &str, key: &str) -> Option<(usize, usize)> {
 ///
 /// Ссылки других провайдеров не трогаем: их моделей нет в нашем каталоге.
 pub fn fix_model_refs(text: &str, live: &HashSet<String>, primary: Option<&str>) -> String {
-    let Some(primary) = primary.filter(|value| !value.is_empty()) else {
+    fix_model_refs_full(text, live, primary, None, false)
+}
+
+/// Как [`fix_model_refs`], но с отдельной малой моделью и `force`.
+///
+/// `force = true` ставит выбранные модели даже поверх живых: так работает
+/// автоматический выбор лучшей модели. Чужого провайдера не трогаем.
+pub fn fix_model_refs_full(
+    text: &str,
+    live: &HashSet<String>,
+    primary: Option<&str>,
+    small: Option<&str>,
+    force: bool,
+) -> String {
+    let primary = primary.filter(|value| !value.is_empty());
+    let small = small.filter(|value| !value.is_empty());
+    let targets = [("model", primary), ("small_model", small.or(primary))];
+    if targets.iter().all(|(_, target)| target.is_none()) {
         return text.to_string();
-    };
+    }
     let mut current = text.to_string();
-    for key in ["model", "small_model"] {
+    for (key, target) in targets {
+        let Some(target) = target else {
+            continue;
+        };
         let Some((start, end)) = member_value_span(&current, key) else {
             continue;
         };
@@ -157,13 +219,16 @@ pub fn fix_model_refs(text: &str, live: &HashSet<String>, primary: Option<&str>)
             Some(_) => continue,
             None => (false, value.as_str()),
         };
-        if live.contains(model_id) {
+        if !force && live.contains(model_id) {
+            continue;
+        }
+        if model_id == target {
             continue;
         }
         let fixed = if had_provider {
-            format!("reformboss/{primary}")
+            format!("reformboss/{target}")
         } else {
-            primary.to_string()
+            target.to_string()
         };
         let replacement = serde_json::to_string(&fixed).unwrap_or_else(|_| format!("\"{fixed}\""));
         current.replace_range(start..end, &replacement);
@@ -232,6 +297,76 @@ mod tests {
         assert_eq!(
             fix_model_refs(text, &live(&["deepseek-v4-flash"]), None),
             text
+        );
+    }
+
+    #[test]
+    fn primary_preferences_include_snapshot_and_dotted_names() {
+        assert_eq!(
+            primary_model([
+                "deepseek-v4.1-flash",
+                "deepseek-v4.1-flash-1017",
+                "deepseek-v4.1-flash-1017"
+            ]),
+            Some("deepseek-v4.1-flash-1017".to_string())
+        );
+        assert_eq!(
+            primary_model(["deepseek-v4-1-flash", "deepseek-v4.1-flash"]),
+            Some("deepseek-v4.1-flash".to_string())
+        );
+    }
+
+    #[test]
+    fn force_replaces_live_refs_and_uses_small_target() {
+        let text = r#"{"model": "reformboss/old-a", "small_model": "old-b"}"#;
+        let fixed = fix_model_refs_full(
+            text,
+            &live(&["old-a", "old-b"]),
+            Some("new-primary"),
+            Some("new-small"),
+            true,
+        );
+        assert!(fixed.contains(r#""model": "reformboss/new-primary""#));
+        assert!(fixed.contains(r#""small_model": "new-small""#));
+
+        let untouched = fix_model_refs_full(
+            text,
+            &live(&["old-a", "old-b"]),
+            Some("new-primary"),
+            Some("new-small"),
+            false,
+        );
+        assert_eq!(untouched, text);
+    }
+
+    #[test]
+    fn equal_target_is_not_rewritten() {
+        let text = r#"{"model":  "reformboss/kimi-k3" }"#;
+        let fixed = fix_model_refs_full(text, &HashSet::new(), Some("kimi-k3"), None, true);
+        assert_eq!(fixed, text);
+    }
+
+    #[test]
+    fn report_aware_primary_uses_picker_when_ok() {
+        let mut report = crate::picker::Report::default();
+        report.ok = true;
+        report.models.insert(
+            "kimi-k3".to_string(),
+            crate::picker::ModelInfo {
+                state: "up".to_string(),
+                uptime: Some(99.0),
+                tps: Some(30.0),
+                ..crate::picker::ModelInfo::default()
+            },
+        );
+        let chosen = primary_model_with_report(
+            ["deepseek-v4.1-flash", "kimi-k3"],
+            Some(&report),
+        );
+        assert_eq!(chosen.as_deref(), Some("kimi-k3"));
+        assert_eq!(
+            primary_model_with_report(["deepseek-v4.1-flash", "kimi-k3"], None).as_deref(),
+            Some("deepseek-v4.1-flash")
         );
     }
 }

@@ -17,6 +17,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::status;
@@ -84,14 +85,26 @@ pub const LATENCY_BONUS: f64 = 20.0;
 pub const LATENCY_MS_PER_POINT: f64 = 1000.0;
 
 /// Статус одной модели для выбора: состояние, uptime, скорость и задержка.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelInfo {
+    #[serde(default)]
     pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uptime: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uptime_1h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uptime_24h: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tps: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latency_ms: Option<u64>,
+    #[serde(default)]
     pub probe_forbidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requests_7d: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_7d: Option<i64>,
 }
 
 impl ModelInfo {
@@ -124,8 +137,7 @@ impl Report {
         }
     }
 
-    /// Перенести кешированный отчёт статуса: состояние и uptime на месте,
-    /// скорость и `probe_forbidden` появятся, когда их добавит `status`.
+    /// Перенести кешированный отчёт статуса со всеми полями модели.
     pub fn from_status(report: &status::StatusReport) -> Self {
         let models = report
             .models
@@ -136,7 +148,15 @@ impl Report {
                     ModelInfo {
                         state: info.state.clone(),
                         uptime: info.uptime,
-                        ..ModelInfo::default()
+                        uptime_1h: info.uptime_1h,
+                        uptime_24h: info.uptime_24h,
+                        tps: info.tps,
+                        latency_ms: info
+                            .latency_ms
+                            .and_then(|value| u64::try_from(value).ok()),
+                        probe_forbidden: info.probe_forbidden,
+                        requests_7d: info.requests_7d,
+                        tokens_7d: None,
                     },
                 )
             })
@@ -755,11 +775,62 @@ mod tests {
                 uptime: Some(99.0),
                 state: "up".to_string(),
                 raw: String::new(),
+                uptime_1h: Some(100.0),
+                uptime_24h: Some(99.0),
+                latency_ms: Some(3304),
+                tps: Some(20.2),
+                requests_7d: Some(149831),
+                probe_forbidden: false,
             },
         );
         let models = strings(&["kimi-k3", "deepseek-v4.1-flash"]);
         let (primary, _small) = choose_status(&models, Some(&report));
         assert_eq!(primary.as_deref(), Some("deepseek-v4.1-flash"));
+
+        let converted = Report::from_status(&report);
+        let info = converted.info("deepseek-v4.1-flash").unwrap();
+        assert_eq!(info.uptime, Some(99.0));
+        assert_eq!(info.uptime_1h, Some(100.0));
+        assert_eq!(info.uptime_24h, Some(99.0));
+        assert_eq!(info.latency_ms, Some(3304));
+        assert_eq!(info.tps, Some(20.2));
+        assert_eq!(info.requests_7d, Some(149831));
+        assert!(!info.probe_forbidden);
+    }
+
+    #[test]
+    fn choose_status_respects_forbidden_and_latency() {
+        let _guard = ENV_LOCK.lock().unwrap();
+        let mut report = status::StatusReport::new();
+        report.ok = true;
+        report.models.insert(
+            "deepseek-v4.1-flash".to_string(),
+            status::ModelStatus {
+                state: "unknown".to_string(),
+                uptime: Some(0.0),
+                probe_forbidden: true,
+                ..status::ModelStatus::default()
+            },
+        );
+        report.models.insert(
+            "kimi-k3".to_string(),
+            status::ModelStatus {
+                state: "up".to_string(),
+                uptime: Some(88.0),
+                latency_ms: Some(1200),
+                tps: Some(25.0),
+                ..status::ModelStatus::default()
+            },
+        );
+        let models = strings(&["deepseek-v4.1-flash", "kimi-k3"]);
+        let (primary, _small) = choose_status(&models, Some(&report));
+        assert_eq!(primary.as_deref(), Some("kimi-k3"));
+        let converted = Report::from_status(&report);
+        assert!(converted.info("deepseek-v4.1-flash").unwrap().probe_forbidden);
+        assert_eq!(
+            converted.info("kimi-k3").unwrap().latency_ms,
+            Some(1200)
+        );
     }
 
     #[test]
