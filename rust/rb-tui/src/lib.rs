@@ -19,6 +19,7 @@ pub mod export;
 pub mod guard;
 pub mod http;
 pub mod ide;
+pub mod interactive;
 pub mod metrics;
 pub mod paths;
 pub mod picker;
