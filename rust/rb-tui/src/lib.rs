@@ -13,6 +13,7 @@ pub mod commands;
 pub mod config;
 pub mod console;
 pub mod crash;
+pub mod dashboard;
 pub mod dashboard_view;
 pub mod debug;
 pub mod export;
