@@ -23,6 +23,7 @@ pub mod redact;
 pub mod refs;
 pub mod schedule;
 pub mod settings;
+pub mod setup;
 pub mod status;
 pub mod sync;
 pub mod telemetry;
