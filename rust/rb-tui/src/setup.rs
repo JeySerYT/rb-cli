@@ -21,6 +21,7 @@ use crate::catalog::{self, Catalog, ModelDetail};
 use crate::config;
 use crate::paths::{self, Platform};
 use crate::picker;
+use crate::refs;
 use crate::utils::{self, Paint};
 
 /// Переменные окружения, откуда берётся ключ, в порядке приоритета.
@@ -31,15 +32,9 @@ pub const KEY_ENVS: [&str; 3] = [
 ];
 
 /// Предпочтительный порядок основной модели без статуса: сначала разумные
-/// дефолты шлюза. С живым статусом модель выбирает [`picker`] по uptime,
-/// скорости и классу, а этот список остаётся запасным вариантом.
-pub const PRIMARY_PREFS: [&str; 5] = [
-    "deepseek-v4.1-flash-1017",
-    "deepseek-v4.1-flash",
-    "deepseek-v4-1-flash",
-    "deepseek-v4-flash",
-    "deepseek-v4-pro",
-];
+/// дефолты шлюза из [`refs::PRIMARY_PREFS`]. С живым статусом модель выбирает
+/// [`picker`] по uptime, скорости и классу.
+pub use crate::refs::PRIMARY_PREFS;
 
 /// V2-пакет провайдера живёт рядом с рендером агентов.
 pub const OPENCODE_PACKAGE: &str = agents::OPENCODE_PACKAGE;
@@ -397,49 +392,7 @@ pub fn fix_model_refs(
     small: Option<&str>,
     force: bool,
 ) -> String {
-    let mut current = text.to_string();
-    for key in ["model", "small_model"] {
-        let Some(scan) = scan_jsonc(&current) else {
-            return current;
-        };
-        let Some(&(start, end)) = scan.members.get(key) else {
-            continue;
-        };
-        let Ok(Value::String(value)) = serde_json::from_str::<Value>(&current[start..end]) else {
-            continue;
-        };
-        let (has_slash, model_id) = match value.split_once('/') {
-            Some((provider_id, model_id)) => {
-                if provider_id != "reformboss" {
-                    continue;
-                }
-                (true, model_id.to_string())
-            }
-            None => (false, value.clone()),
-        };
-        let target = if key == "small_model" {
-            small.or(primary)
-        } else {
-            primary
-        };
-        let Some(target) = target.filter(|value| !value.is_empty()) else {
-            continue;
-        };
-        if !force && live.contains(&model_id) {
-            continue;
-        }
-        if model_id == target {
-            continue;
-        }
-        let fixed = if has_slash {
-            format!("reformboss/{target}")
-        } else {
-            target.to_string()
-        };
-        let encoded = serde_json::to_string(&fixed).unwrap_or_else(|_| format!("\"{fixed}\""));
-        current = format!("{}{}{}", &current[..start], encoded, &current[end..]);
-    }
-    current
+    refs::fix_model_refs_full(text, live, primary, small, force)
 }
 
 /// Идентификатор основной модели: по статусу, затем по названию.
@@ -449,29 +402,7 @@ pub fn fix_model_refs(
 /// остаётся старый порядок предпочтений, чтобы `setup` и экспорт не
 /// зависели от сети.
 pub fn primary_model(models: &[String], report: Option<&picker::Report>) -> Option<String> {
-    if models.is_empty() {
-        return None;
-    }
-    if let Some(report) = report.filter(|report| report.ok) {
-        let (chosen, _small) =
-            picker::choose_refs(models.iter().map(String::as_str), Some(report));
-        if let Some(chosen) = chosen {
-            return Some(chosen);
-        }
-    }
-    for wanted in PRIMARY_PREFS {
-        if models.iter().any(|model| model == wanted) {
-            return Some(wanted.to_string());
-        }
-    }
-    for needle in ["pro", "flash"] {
-        for mid in models {
-            if mid.to_lowercase().contains(needle) {
-                return Some(mid.clone());
-            }
-        }
-    }
-    models.first().cloned()
+    refs::primary_model_with_report(models, report)
 }
 
 fn settings_and_models(details: &[ModelDetail], base: &str, key: &str) -> (Value, Value) {
