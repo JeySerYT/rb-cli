@@ -4,10 +4,10 @@
 //! окружение для `auto_sync` можно задать через [`SyncOptions`]: так тесты не
 //! зависят от домашнего кеша и не гоняются за системными часами.
 //!
-//! `apply_edits` и `_fix_model_refs` живут здесь же: в Rust-версии `config.rs`
-//! и `refs.rs` пока знают только о нормализации имён и простой починке ссылок,
-//! а синхронизации нужны комментарии, восстановление и принудительный выбор
-//! основной/малой модели.
+//! `apply_edits` живёт здесь же: построчная правка блока models с
+//! комментариями и восстановлением. Починка ссылок и выбор моделей вынесены в
+//! `refs::fix_model_refs_full`, `refs::primary_model` и `crate::picker`;
+//! план по статусу - в `status::plan_with_keep`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::env;
@@ -28,7 +28,7 @@ use crate::metrics;
 use crate::probe::Row;
 use crate::refs;
 use crate::settings::Settings;
-use crate::status::{self, HiddenEntry, HiddenState, Plan, StatusReport};
+use crate::status::{self, HiddenState, Plan, StatusReport};
 use crate::utils;
 
 /// Каталог из IDE-кеша старше суток: верить ему нельзя.
@@ -302,40 +302,10 @@ pub fn choose_refs(live: &[String], status: Option<&StatusReport>) -> (Option<St
             }
         }
     }
-    match primary_model_fallback(live) {
+    match refs::primary_model(live) {
         Some(primary) => (Some(primary.clone()), Some(primary)),
         None => (None, None),
     }
-}
-
-/// Запасной выбор основной модели без статуса: порядок предпочтений как в
-/// `setup.primary_model`. В `refs::PRIMARY_PREFS` пока нет свежих снимков
-/// DeepSeek, поэтому синхронизация держит полный список у себя.
-pub fn primary_model_fallback(models: &[String]) -> Option<String> {
-    let ids: Vec<&String> = models.iter().filter(|mid| !mid.is_empty()).collect();
-    if ids.is_empty() {
-        return None;
-    }
-    for wanted in [
-        "deepseek-v4.1-flash-1017",
-        "deepseek-v4.1-flash",
-        "deepseek-v4-1-flash",
-        "deepseek-v4-flash",
-        "deepseek-v4-pro",
-    ] {
-        if ids.iter().any(|mid| mid.as_str() == wanted) {
-            return Some(wanted.to_string());
-        }
-    }
-    for needle in ["pro", "flash"] {
-        if let Some(found) = ids
-            .iter()
-            .find(|mid| mid.to_lowercase().contains(needle))
-        {
-            return Some((*found).clone());
-        }
-    }
-    ids.first().map(|mid| (*mid).clone())
 }
 
 /// Параметры одного прогона `auto_sync`. Обычно строятся из окружения,
@@ -615,43 +585,7 @@ pub fn fix_model_refs_ext(
     small: Option<&str>,
     force: bool,
 ) -> String {
-    let mut current = text.to_string();
-    for key in ["model", "small_model"] {
-        let target = if key == "model" {
-            primary
-        } else {
-            small.filter(|value| !value.is_empty()).or(primary)
-        };
-        let Some(target) = target.filter(|value| !value.is_empty()) else {
-            continue;
-        };
-        let Some((start, end)) = refs::member_value_span(&current, key) else {
-            continue;
-        };
-        let Ok(Value::String(value)) = serde_json::from_str::<Value>(&current[start..end]) else {
-            continue;
-        };
-        let (had_provider, model_id) = match value.split_once('/') {
-            Some(("reformboss", model_id)) => (true, model_id),
-            Some(_) => continue,
-            None => (false, value.as_str()),
-        };
-        if !force && live.contains(model_id) {
-            continue;
-        }
-        if model_id == target {
-            continue;
-        }
-        let fixed = if had_provider {
-            format!("reformboss/{target}")
-        } else {
-            target.to_string()
-        };
-        let replacement =
-            serde_json::to_string(&fixed).unwrap_or_else(|_| format!("\"{fixed}\""));
-        current.replace_range(start..end, &replacement);
-    }
-    current
+    refs::fix_model_refs_full(text, live, primary, small, force)
 }
 
 /// Внешние ссылки, которые правка ставит в `model`/`small_model`.
@@ -688,7 +622,7 @@ pub fn apply_edits(paths: &AppPaths, settings: &Settings, edits: &Edits) -> (boo
     let mut refs_changed = false;
     if let Some(refs) = &edits.refs {
         let live: HashSet<String> = refs.live.iter().cloned().collect();
-        let fixed = fix_model_refs_ext(
+        let fixed = refs::fix_model_refs_full(
             &raw,
             &live,
             Some(&refs.primary),
@@ -935,16 +869,8 @@ pub fn hide_failed(
     (failed_list.len(), message)
 }
 
-fn hours_since(value: &str, now: DateTime<Local>) -> Option<f64> {
-    let since = metrics::parse_ts(&Value::String(value.to_string()))?;
-    Some(now.signed_duration_since(since).num_seconds() as f64 / 3600.0)
-}
-
 /// План по статусу с учётом `keep`: выбранные автоматически основная и
 /// малая модели никогда не прячутся.
-///
-/// Копия `status::plan` из `status.rs`, где параметра `keep` пока нет. Когда
-/// он появится в `status.rs`, эту функцию можно заменить вызовом `status::plan`.
 pub fn plan_with_keep(
     report: Option<&StatusReport>,
     live: &[String],
@@ -954,380 +880,27 @@ pub fn plan_with_keep(
     hide_after: Option<f64>,
     keep: &[String],
 ) -> Plan {
-    let mut result = Plan {
-        state: state.clone(),
-        ..Plan::default()
-    };
-    let Some(report) = report else {
-        return result;
-    };
-    if !report.ok || report.gateway == "down" {
-        return result;
-    }
-    let after = status::hide_after_hours(hide_after);
-    let live_set: HashSet<&str> = live.iter().map(String::as_str).collect();
-    let cfg_set: HashSet<&str> = cfg_models.iter().map(String::as_str).collect();
-    let known: HashSet<&str> = live_set.union(&cfg_set).copied().collect();
-    let reported: HashSet<&str> = report.models.keys().map(String::as_str).collect();
-    let stamp = now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-
-    let stale: Vec<String> = result
-        .state
-        .iter()
-        .filter(|(mid, item)| {
-            (!reported.contains(mid.as_str()) && !item.hidden)
-                || !known.contains(mid.as_str())
-        })
-        .map(|(mid, _)| mid.clone())
-        .collect();
-    for mid in stale {
-        result.state.remove(&mid);
-    }
-
-    let mut candidates = Vec::new();
-    let mut sorted: Vec<&String> = report.models.keys().collect();
-    sorted.sort();
-    for mid in sorted {
-        if !known.contains(mid.as_str()) {
-            continue;
-        }
-        let Some(info) = report.models.get(mid) else {
-            continue;
-        };
-        if status::is_down(info) {
-            let entry = result
-                .state
-                .entry(mid.clone())
-                .or_insert_with(|| HiddenEntry {
-                    since: stamp.clone(),
-                    hidden: false,
-                    ..HiddenEntry::default()
-                });
-            entry.uptime = info.uptime;
-            entry.state = info.state.clone();
-            entry.seen = stamp.clone();
-            if !cfg_set.contains(mid.as_str()) {
-                result.skip.push(mid.clone());
-                continue;
-            }
-            if entry.hidden {
-                // Модель вернули руками: уважаем выбор и отсчитываем срок заново.
-                entry.hidden = false;
-                entry.since = stamp.clone();
-            }
-            if let Some(hours) = hours_since(&entry.since, now) {
-                if hours >= after {
-                    candidates.push(mid.clone());
-                }
-            }
-        } else if status::is_up(info) {
-            if let Some(entry) = result.state.remove(mid) {
-                if entry.hidden && !cfg_set.contains(mid.as_str()) {
-                    result.restore.push(mid.clone());
-                }
-            }
-        }
-    }
-
-    let mut protected: HashSet<String> = keep.iter().cloned().collect();
-    if let Some(primary) = primary_model_fallback(live) {
-        protected.insert(primary);
-    }
-    let mut hide = Vec::new();
-    for mid in candidates {
-        if protected.contains(&mid) {
-            continue;
-        }
-        if cfg_set.len().saturating_sub(hide.len()) <= 1 {
-            // Последнюю активную модель не прячем: без неё конфиг пуст.
-            break;
-        }
-        hide.push(mid);
-    }
-    for mid in &hide {
-        if let Some(entry) = result.state.get_mut(mid) {
-            entry.hidden = true;
-        }
-    }
-    result.hide = hide;
-    result
+    status::plan_with_keep(report, live, cfg_models, state, now, hide_after, keep)
 }
 
-/// Выбор основной и малой модели по статусу шлюза.
+/// Совместимый слой поверх [`crate::picker`] для отчёта [`StatusReport`].
 ///
-/// Порт `rb_tui/picker.py`. Доступный [`ModelStatus`] пока знает только
-/// `state` и `uptime`; скорость, задержку, часовой uptime и `probe_forbidden`
-/// добавим сюда, когда они появятся в `status.rs`. Алгоритм уже учитывает
-/// эти поля в [`Candidate`], поэтому расширение статуса не потребует
-/// переписывать ранжирование.
+/// Раньше здесь жила копия алгоритма выбора; теперь она одна в
+/// [`crate::picker`], а модуль переводит кешированный отчёт статуса в
+/// `picker::Report` и сохраняет прежние сигнатуры `sync::picker`.
 pub mod picker {
-    use std::collections::HashSet;
+    use crate::picker::Report;
+    use crate::status::StatusReport;
 
-    use serde_json::{json, Value};
+    pub use crate::picker::{
+        Candidate, CLASS_FAST, CLASS_NORMAL, CLASS_SMART, DEEPSEEK_BONUS, DEGRADED_PENALTY,
+        FAMILY, LATENCY_BONUS, LATENCY_MS_PER_POINT, SMALL_HINTS, SMART_HINTS, SNAPSHOT_BONUS,
+        TPS_CAP, TPS_WEIGHT, UNKNOWN_REPORTED_PENALTY, UNKNOWN_UNREPORTED_PENALTY, UP_BONUS,
+        UPTIME_WEIGHT,
+    };
 
-    use crate::status::{ModelStatus, StatusReport};
-
-    pub const FAMILY: [(&str, f64); 11] = [
-        ("deepseek", 52.0),
-        ("claude", 42.0),
-        ("gpt", 40.0),
-        ("kimi", 36.0),
-        ("qwen", 32.0),
-        ("glm", 30.0),
-        ("minimax", 24.0),
-        ("gemini", 22.0),
-        ("mimo", 18.0),
-        ("fh", 12.0),
-        ("ovh", 10.0),
-    ];
-    pub const DEEPSEEK_BONUS: f64 = 22.0;
-    pub const CLASS_SMART: [&str; 7] = ["pro", "opus", "max", "ultra", "397b", "70b", "235b"];
-    pub const CLASS_NORMAL: [&str; 10] = [
-        "sonnet",
-        "sol",
-        "astra",
-        "luna",
-        "terra",
-        "prime",
-        "carbon",
-        "hydrogen",
-        "argon",
-        "ember",
-    ];
-    pub const CLASS_FAST: [&str; 13] = [
-        "flash",
-        "fast",
-        "highspeed",
-        "turbo",
-        "lite",
-        "mini",
-        "nano",
-        "small",
-        "9b",
-        "27b",
-        "30b",
-        "26b",
-        "24b",
-    ];
-    pub const SMALL_HINTS: [&str; 13] = CLASS_FAST;
-    pub const SMART_HINTS: [&str; 7] = CLASS_SMART;
-    pub const SNAPSHOT_BONUS: f64 = 8.0;
-    pub const UP_BONUS: f64 = 45.0;
-    pub const DEGRADED_PENALTY: f64 = -40.0;
-    pub const UNKNOWN_REPORTED_PENALTY: f64 = -10.0;
-    pub const UNKNOWN_UNREPORTED_PENALTY: f64 = -28.0;
-    pub const TPS_WEIGHT: f64 = 0.6;
-    pub const TPS_CAP: f64 = 60.0;
-    pub const UPTIME_WEIGHT: f64 = 0.25;
-    pub const LATENCY_BONUS: f64 = 20.0;
-    pub const LATENCY_MS_PER_POINT: f64 = 1000.0;
-
-    /// Одна модель с очками и объяснением выбора.
-    #[derive(Clone, Debug, Default, PartialEq)]
-    pub struct Candidate {
-        pub model: String,
-        pub score: f64,
-        pub quality: f64,
-        pub state: String,
-        pub uptime: Option<f64>,
-        pub tps: Option<f64>,
-        pub latency_ms: Option<i64>,
-        pub probe_forbidden: bool,
-        pub reason: String,
-    }
-
-    impl Candidate {
-        pub fn to_dict(&self) -> Value {
-            let mut data = serde_json::Map::new();
-            data.insert("model".to_string(), Value::String(self.model.clone()));
-            data.insert(
-                "score".to_string(),
-                json!((self.score * 10.0).round() / 10.0),
-            );
-            data.insert("state".to_string(), Value::String(self.state.clone()));
-            if let Some(value) = self.uptime {
-                data.insert("uptime".to_string(), json!(value));
-            }
-            if let Some(value) = self.tps {
-                data.insert("tps".to_string(), json!(value));
-            }
-            if let Some(value) = self.latency_ms {
-                data.insert("latency_ms".to_string(), json!(value));
-            }
-            if !self.reason.is_empty() {
-                data.insert("reason".to_string(), Value::String(self.reason.clone()));
-            }
-            Value::Object(data)
-        }
-    }
-
-    fn norm(mid: &str) -> String {
-        mid.to_lowercase().replace('_', "-")
-    }
-
-    pub fn family(mid: &str) -> (&'static str, f64) {
-        let low = norm(mid);
-        for (needle, bonus) in FAMILY {
-            if low.contains(needle) {
-                return (needle, bonus);
-            }
-        }
-        ("", 6.0)
-    }
-
-    pub fn class_bonus(mid: &str) -> f64 {
-        let low = norm(mid);
-        if CLASS_SMART.iter().any(|hint| low.contains(hint)) {
-            return 30.0;
-        }
-        if CLASS_FAST.iter().any(|hint| low.contains(hint)) {
-            return 8.0;
-        }
-        if CLASS_NORMAL.iter().any(|hint| low.contains(hint)) {
-            return 22.0;
-        }
-        16.0
-    }
-
-    pub fn quality(mid: &str) -> f64 {
-        let (_, family_bonus) = family(mid);
-        let mut value = family_bonus;
-        let low = norm(mid);
-        if low.contains("deepseek") {
-            value += DEEPSEEK_BONUS;
-        }
-        value += class_bonus(mid);
-        if low.contains("1017") {
-            value += SNAPSHOT_BONUS;
-        }
-        value
-    }
-
-    fn info_for<'a>(report: Option<&'a StatusReport>, mid: &str) -> Option<&'a ModelStatus> {
-        report.and_then(|report| report.models.get(mid))
-    }
-
-    /// Кандидат из известных полей статуса. Недостающие метрики (tps,
-    /// latency_ms, uptime_1h, probe_forbidden) считаются отсутствующими.
-    pub fn candidate(mid: &str, report: Option<&StatusReport>) -> Candidate {
-        let info = info_for(report, mid);
-        let state = info
-            .map(|item| item.state.as_str())
-            .filter(|value| !value.is_empty())
-            .unwrap_or("unknown")
-            .to_string();
-        let uptime = info.and_then(|item| item.uptime);
-        let quality = quality(mid);
-        let mut score = quality;
-        let reason: String;
-
-        if info.is_none() {
-            score += UNKNOWN_UNREPORTED_PENALTY;
-            reason = "нет статуса".to_string();
-        } else if state == "forbidden" {
-            return Candidate {
-                model: mid.to_string(),
-                score: -1.0,
-                quality,
-                state: "forbidden".to_string(),
-                uptime,
-                tps: None,
-                latency_ms: None,
-                probe_forbidden: true,
-                reason: "проба запрещена".to_string(),
-            };
-        } else if state == "up" {
-            score += UP_BONUS;
-            reason = "тест прошёл".to_string();
-        } else if state == "degraded" {
-            score += DEGRADED_PENALTY;
-            reason = "деградация".to_string();
-        } else if state == "down" {
-            reason = "недоступна".to_string();
-        } else if uptime.map(|value| value >= 90.0).unwrap_or(false) {
-            score += UP_BONUS * 0.5;
-            reason = "тесты идут".to_string();
-        } else {
-            score += UNKNOWN_REPORTED_PENALTY;
-            reason = "статус неясен".to_string();
-        }
-
-        if let Some(uptime) = uptime {
-            score += uptime.clamp(0.0, 100.0) * UPTIME_WEIGHT;
-        }
-        Candidate {
-            model: mid.to_string(),
-            score,
-            quality,
-            state,
-            uptime,
-            tps: None,
-            latency_ms: None,
-            probe_forbidden: false,
-            reason,
-        }
-    }
-
-    fn sort_rows(rows: &mut [Candidate]) {
-        rows.sort_by(|left, right| {
-            right
-                .score
-                .partial_cmp(&left.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| left.model.cmp(&right.model))
-        });
-    }
-
-    pub fn rank(models: &[String], report: Option<&StatusReport>, include_down: bool) -> Vec<Candidate> {
-        let mut rows = Vec::new();
-        for mid in models {
-            if mid.is_empty() {
-                continue;
-            }
-            let row = candidate(mid, report);
-            if row.probe_forbidden || row.state == "forbidden" {
-                continue;
-            }
-            if row.state == "down" && !include_down {
-                continue;
-            }
-            rows.push(row);
-        }
-        sort_rows(&mut rows);
-        rows
-    }
-
-    fn small_candidate(mid: &str, report: Option<&StatusReport>) -> Candidate {
-        let base = candidate(mid, report);
-        if base.state == "down" || base.state == "forbidden" {
-            return base;
-        }
-        let low = norm(mid);
-        let mut score = 0.0;
-        if SMALL_HINTS.iter().any(|hint| low.contains(hint)) {
-            score += 30.0;
-        }
-        if low.contains("deepseek") {
-            score += 18.0;
-        }
-        if SMART_HINTS.iter().any(|hint| low.contains(hint)) {
-            score -= 25.0;
-        }
-        let tps = base.tps.unwrap_or(0.0);
-        score += tps.min(TPS_CAP) * 2.0;
-        if let Some(uptime) = base.uptime {
-            score += uptime * 0.3;
-        }
-        match base.state.as_str() {
-            "up" => score += 20.0,
-            "degraded" => score -= 20.0,
-            _ => {}
-        }
-        score += base.quality * 0.2;
-        Candidate {
-            score,
-            ..base
-        }
+    fn converted(report: Option<&StatusReport>) -> Option<Report> {
+        report.map(Report::from_status)
     }
 
     fn normalize_pin(value: Option<&str>) -> Option<String> {
@@ -1343,108 +916,64 @@ pub mod picker {
         }
     }
 
-    fn pinned(name: &str) -> Option<String> {
-        let raw = std::env::var(name).ok();
-        normalize_pin(raw.as_deref())
+    pub fn family(mid: &str) -> (&'static str, f64) {
+        crate::picker::family(mid)
     }
 
-    fn pinned_usable(mid: &str, report: Option<&StatusReport>) -> bool {
-        let Some(info) = info_for(report, mid) else {
-            return true;
-        };
-        if matches!(info.state.as_str(), "down" | "forbidden") {
-            return false;
-        }
-        info.uptime.map(|uptime| uptime >= 50.0).unwrap_or(true)
+    pub fn class_bonus(mid: &str) -> f64 {
+        crate::picker::class_bonus(mid)
     }
 
-    /// Вернуть `(основная, малая)` с явными фиксациями из окружения.
-    pub fn choose(models: &[String], report: Option<&StatusReport>) -> (Option<String>, Option<String>) {
-        let primary_pin = pinned("REFORMBOSS_MODEL");
-        let small_pin = pinned("REFORMBOSS_SMALL_MODEL");
-        choose_with_pins(models, report, primary_pin.as_deref(), small_pin.as_deref())
+    pub fn quality(mid: &str) -> f64 {
+        crate::picker::quality(mid)
     }
 
-    /// Вариант [`choose`] без чтения окружения: фиксации передаются явно.
+    pub fn candidate(mid: &str, report: Option<&StatusReport>) -> Candidate {
+        let report = converted(report);
+        crate::picker::candidate(mid, report.as_ref())
+    }
+
+    pub fn rank(
+        models: &[String],
+        report: Option<&StatusReport>,
+        include_down: bool,
+    ) -> Vec<Candidate> {
+        let report = converted(report);
+        crate::picker::rank(models, report.as_ref(), include_down)
+    }
+
+    pub fn choose(
+        models: &[String],
+        report: Option<&StatusReport>,
+    ) -> (Option<String>, Option<String>) {
+        crate::picker::choose_status(models, report)
+    }
+
     pub fn choose_with_pins(
         models: &[String],
         report: Option<&StatusReport>,
         primary_pin: Option<&str>,
         small_pin: Option<&str>,
     ) -> (Option<String>, Option<String>) {
-        let ids: Vec<&String> = models.iter().filter(|mid| !mid.is_empty()).collect();
-        if ids.is_empty() {
-            return (None, None);
-        }
-        let names: Vec<String> = ids.iter().map(|mid| (*mid).clone()).collect();
-        let rows = rank(&names, report, false);
-        if rows.is_empty() {
-            return (None, None);
-        }
-        let id_set: HashSet<&str> = ids.iter().map(|mid| mid.as_str()).collect();
+        let report = converted(report);
         let primary_pin = normalize_pin(primary_pin);
-        let primary = match primary_pin {
-            Some(pinned) if id_set.contains(pinned.as_str()) && pinned_usable(&pinned, report) => {
-                pinned
-            }
-            _ => rows[0].model.clone(),
-        };
-        if primary.is_empty() {
-            return (None, None);
-        }
         let small_pin = normalize_pin(small_pin);
-        let small = match small_pin {
-            Some(pinned) if id_set.contains(pinned.as_str()) && pinned_usable(&pinned, report) => {
-                pinned
-            }
-            _ => {
-                let mut small_rows: Vec<Candidate> = names
-                    .iter()
-                    .map(|mid| small_candidate(mid, report))
-                    .filter(|row| row.state != "down" && row.state != "forbidden")
-                    .collect();
-                sort_rows(&mut small_rows);
-                small_rows
-                    .first()
-                    .map(|row| row.model.clone())
-                    .unwrap_or_else(|| primary.clone())
-            }
-        };
-        (Some(primary), Some(small))
+        crate::picker::choose_with_pins(
+            models,
+            report.as_ref(),
+            primary_pin.as_deref(),
+            small_pin.as_deref(),
+        )
     }
 
-    /// Строки для `rb-tui models`: место, модель, статус, tps и очки.
     pub fn explain(
         models: &[String],
         report: Option<&StatusReport>,
         limit: usize,
         include_down: bool,
     ) -> Vec<String> {
-        let rows = rank(models, report, include_down);
-        let limit = limit.max(1);
-        let mut lines = Vec::new();
-        for (index, row) in rows.iter().take(limit).enumerate() {
-            let mut bits = vec![
-                format!("{:>2}.", index + 1),
-                format!("{:<32}", row.model),
-                format!("{:<9}", row.state),
-            ];
-            if let Some(uptime) = row.uptime {
-                bits.push(format!("uptime {:5.1}%", uptime));
-            }
-            if let Some(tps) = row.tps {
-                bits.push(format!("{:5.1} t/s", tps));
-            }
-            if let Some(latency) = row.latency_ms {
-                bits.push(format!("{:5.1} с", latency as f64 / 1000.0));
-            }
-            bits.push(format!("очки {:5.1}", row.score));
-            if !row.reason.is_empty() {
-                bits.push(row.reason.clone());
-            }
-            lines.push(bits.join("  "));
-        }
-        lines
+        let report = converted(report);
+        crate::picker::explain(models, report.as_ref(), limit, include_down)
     }
 }
 
@@ -1700,7 +1229,7 @@ pub fn auto_sync_with(
             match config::read_raw(&paths.config) {
                 Ok(current) => {
                     let live_set: HashSet<String> = active.iter().cloned().collect();
-                    let fixed = fix_model_refs_ext(
+                    let fixed = refs::fix_model_refs_full(
                         &current,
                         &live_set,
                         Some(primary_now),

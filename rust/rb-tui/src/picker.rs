@@ -217,7 +217,7 @@ fn norm(mid: &str) -> String {
     mid.to_lowercase().replace('_', "-")
 }
 
-fn family(mid: &str) -> (&'static str, f64) {
+pub fn family(mid: &str) -> (&'static str, f64) {
     let low = norm(mid);
     for (needle, bonus) in FAMILY {
         if low.contains(needle) {
@@ -227,7 +227,7 @@ fn family(mid: &str) -> (&'static str, f64) {
     ("", 6.0)
 }
 
-fn class_bonus(mid: &str) -> f64 {
+pub fn class_bonus(mid: &str) -> f64 {
     let low = norm(mid);
     if CLASS_SMART.iter().any(|hint| low.contains(hint)) {
         return 30.0;
@@ -242,7 +242,7 @@ fn class_bonus(mid: &str) -> f64 {
     16.0
 }
 
-fn quality(mid: &str) -> f64 {
+pub fn quality(mid: &str) -> f64 {
     let (_name, family_bonus) = family(mid);
     let mut quality = family_bonus;
     let low = norm(mid);
@@ -256,7 +256,7 @@ fn quality(mid: &str) -> f64 {
     quality
 }
 
-fn candidate(mid: &str, report: Option<&Report>) -> Candidate {
+pub fn candidate(mid: &str, report: Option<&Report>) -> Candidate {
     let info = report.and_then(|report| report.info(mid));
     let state = info
         .map(|info| info.state().to_string())
@@ -431,7 +431,7 @@ pub fn choose(models: &[String], report: Option<&Report>) -> (Option<String>, Op
     )
 }
 
-fn choose_with_pins(
+pub fn choose_with_pins(
     models: &[String],
     report: Option<&Report>,
     pinned_primary: Option<&str>,
