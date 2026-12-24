@@ -16,6 +16,7 @@ pub mod http;
 pub mod ide;
 pub mod metrics;
 pub mod paths;
+pub mod picker;
 pub mod probe;
 pub mod redact;
 pub mod refs;
