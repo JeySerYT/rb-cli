@@ -755,6 +755,7 @@ mod tests {
                 uptime: Some(99.0),
                 state: "up".to_string(),
                 raw: String::new(),
+                ..status::ModelStatus::default()
             },
         );
         let models = strings(&["kimi-k3", "deepseek-v4.1-flash"]);

@@ -631,6 +631,7 @@ mod tests {
                     state: "up".to_string(),
                     uptime: Some(99.0),
                     raw: String::new(),
+                    ..ModelStatus::default()
                 },
             )]
             .into_iter()
@@ -909,6 +910,7 @@ mod tests {
                     state: "up".to_string(),
                     uptime: Some(99.0),
                     raw: String::new(),
+                    ..ModelStatus::default()
                 },
             )]
             .into_iter()
