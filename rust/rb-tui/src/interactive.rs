@@ -9,9 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::fs;
 use std::io::{self, IsTerminal, Write};
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -184,52 +182,6 @@ pub fn parse_selection(raw: &str, count: usize) -> Vec<usize> {
     picked
 }
 
-/// Записать строки в лог комментариями в конец блока models.
-///
-/// Локальный перенос `config.append_log`: в Rust-модуле `config.rs` его пока
-/// нет, а интерактивному пункту `4` он нужен. Бэкап делается до записи и
-/// откатывается, если JSON перестал разбираться.
-fn append_log(paths: &AppPaths, lines: &[String]) -> (bool, String) {
-    let settings = Settings::load(&paths.settings());
-    let raw = match config::read_raw(&paths.config) {
-        Ok(raw) => raw,
-        Err(error) => return (false, error.to_string()),
-    };
-    let Some((open, close)) = config::find_models_span(&raw) else {
-        return (false, "не нашёл блок models".to_string());
-    };
-    let indent = config::indent_of_entry(&raw, open);
-    let tail = match raw[..close].rfind('\n') {
-        Some(index) => &raw[index + 1..close],
-        None => &raw[..close],
-    };
-    let mut insert = String::new();
-    for line in lines {
-        insert.push_str(&format!("\n{indent}// {line}"));
-    }
-    insert.push('\n');
-    insert.push_str(tail);
-    let new_raw = format!("{}{}{}", &raw[..close], insert, &raw[close..]);
-    if !utils::parse_ok(&new_raw) {
-        return (false, "лог ломает JSON, откат".to_string());
-    }
-    let backup = match utils::backup_config(&paths.config, settings.backups_enabled) {
-        Ok(backup) => backup,
-        Err(error) => return (false, error.to_string()),
-    };
-    if backup.is_some() {
-        let _ = utils::prune_backups(&paths.config, settings.backups_days, settings.backups_keep);
-    }
-    if let Err(error) = utils::atomic_write(&paths.config, &new_raw) {
-        return (false, error.to_string());
-    }
-    let name = backup
-        .as_ref()
-        .map(|path| path.display().to_string())
-        .unwrap_or_else(|| "бэкапы выключены".to_string());
-    (true, name)
-}
-
 /// Удалить тег модели или поставить новый (пустой тег снимает метку).
 fn set_tag(paths: &AppPaths, model_id: &str, tag: &str) {
     let mut tags = utils::load_tags(&paths.cache);
@@ -239,164 +191,6 @@ fn set_tag(paths: &AppPaths, model_id: &str, tag: &str) {
         tags.insert(model_id.to_string(), tag.to_string());
     }
     let _ = utils::save_tags(&paths.cache, &tags);
-}
-
-/// Диапазон в формате унифицированного diff, как `difflib._format_range_unified`.
-fn format_range(start: usize, stop: usize) -> String {
-    let mut beginning = start + 1;
-    let length = stop - start;
-    if length == 1 {
-        return beginning.to_string();
-    }
-    if length == 0 {
-        beginning -= 1;
-    }
-    format!("{beginning},{length}")
-}
-
-/// Унифицированный diff двух списков строк с контекстом в три строки.
-///
-/// Аналог `difflib.unified_diff` без внешних зависимостей: LCS по строкам,
-/// затем группировка изменений с контекстом. Пустой результат означает, что
-/// файлы совпадают.
-fn unified_diff(old: &[&str], new: &[&str], fromfile: &str, tofile: &str) -> String {
-    let n = old.len();
-    let m = new.len();
-    let mut lcs = vec![vec![0usize; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            lcs[i][j] = if old[i] == new[j] {
-                lcs[i + 1][j + 1] + 1
-            } else {
-                lcs[i + 1][j].max(lcs[i][j + 1])
-            };
-        }
-    }
-    let mut ops: Vec<(char, &str)> = Vec::new();
-    let (mut i, mut j) = (0, 0);
-    while i < n && j < m {
-        if old[i] == new[j] {
-            ops.push((' ', old[i]));
-            i += 1;
-            j += 1;
-        } else if lcs[i + 1][j] >= lcs[i][j + 1] {
-            ops.push(('-', old[i]));
-            i += 1;
-        } else {
-            ops.push(('+', new[j]));
-            j += 1;
-        }
-    }
-    while i < n {
-        ops.push(('-', old[i]));
-        i += 1;
-    }
-    while j < m {
-        ops.push(('+', new[j]));
-        j += 1;
-    }
-
-    let changes: Vec<usize> = ops
-        .iter()
-        .enumerate()
-        .filter(|(_, (kind, _))| *kind != ' ')
-        .map(|(index, _)| index)
-        .collect();
-    if changes.is_empty() {
-        return String::new();
-    }
-    let context = 3usize;
-    let mut groups: Vec<(usize, usize)> = Vec::new();
-    let mut first = changes[0];
-    let mut last = changes[0];
-    for &index in &changes[1..] {
-        if index - last <= context * 2 {
-            last = index;
-        } else {
-            groups.push((first, last));
-            first = index;
-            last = index;
-        }
-    }
-    groups.push((first, last));
-
-    let mut out = vec![
-        format!("--- {fromfile}"),
-        format!("+++ {tofile}"),
-    ];
-    for (start_change, end_change) in groups {
-        let start = start_change.saturating_sub(context);
-        let end = (end_change + context + 1).min(ops.len());
-        let old_before = ops[..start]
-            .iter()
-            .filter(|(kind, _)| *kind != '+')
-            .count();
-        let new_before = ops[..start]
-            .iter()
-            .filter(|(kind, _)| *kind != '-')
-            .count();
-        let old_len = ops[start..end]
-            .iter()
-            .filter(|(kind, _)| *kind != '+')
-            .count();
-        let new_len = ops[start..end]
-            .iter()
-            .filter(|(kind, _)| *kind != '-')
-            .count();
-        out.push(format!(
-            "@@ -{} +{} @@",
-            format_range(old_before, old_before + old_len),
-            format_range(new_before, new_before + new_len)
-        ));
-        for (kind, line) in &ops[start..end] {
-            out.push(format!("{kind}{line}"));
-        }
-    }
-    out.join("\n")
-}
-
-/// Показать diff между последним бэкапом и текущим конфигом.
-fn diff_with_last_backup(paths: &AppPaths) -> String {
-    let directory = match paths.config.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    let prefix = utils::backup_prefix(&paths.config);
-    let mut backups: Vec<String> = match fs::read_dir(directory) {
-        Ok(entries) => entries
-            .filter_map(|entry| entry.ok())
-            .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
-            .filter(|name| name.starts_with(&prefix))
-            .collect(),
-        Err(_) => Vec::new(),
-    };
-    backups.sort();
-    let Some(last_name) = backups.last() else {
-        return "нет бэкапов для сравнения".to_string();
-    };
-    let old_raw = match fs::read_to_string(directory.join(last_name)) {
-        Ok(text) => text.trim_start_matches('\u{feff}').to_string(),
-        Err(error) => return error.to_string(),
-    };
-    let new_raw = match config::read_raw(&paths.config) {
-        Ok(raw) => raw,
-        Err(error) => return error.to_string(),
-    };
-    let old_clean = utils::strip_jsonc(&old_raw);
-    let new_clean = utils::strip_jsonc(&new_raw);
-    let old_lines: Vec<&str> = old_clean.lines().collect();
-    let new_lines: Vec<&str> = new_clean.lines().collect();
-    let config_name = paths
-        .config
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| "opencode.json".to_string());
-    unified_diff(
-        &old_lines,
-        &new_lines,
-        &format!("backup/{last_name}"),
-        &format!("current/{config_name}"),
-    )
 }
 
 fn fzf_available() -> bool {
@@ -557,7 +351,7 @@ pub trait Host {
     }
 
     fn append_log(&mut self, paths: &AppPaths, lines: &[String]) -> (bool, String) {
-        append_log(paths, lines)
+        config::append_log(paths, lines)
     }
 
     fn run_probe(
@@ -603,7 +397,7 @@ pub trait Host {
     }
 
     fn diff_backup(&mut self, paths: &AppPaths) -> String {
-        diff_with_last_backup(paths)
+        config::diff_with_last_backup(paths)
     }
 
     fn set_tag(&mut self, paths: &AppPaths, model_id: &str, tag: &str) {
@@ -1672,7 +1466,7 @@ mod tests {
   }
 }"#;
         fs::write(&paths.config, raw).unwrap();
-        let (ok, message) = append_log(
+        let (ok, message) = config::append_log(
             &paths,
             &["появились в каталоге: beta".to_string()],
         );
@@ -1687,7 +1481,7 @@ mod tests {
             "\"alpha\": { \"name\": \"Alpha\" },\n        \"beta\": { \"name\": \"Beta\" }",
         );
         fs::write(&paths.config, changed).unwrap();
-        let diff = diff_with_last_backup(&paths);
+        let diff = config::diff_with_last_backup(&paths);
         assert!(diff.contains("--- backup/"), "{diff}");
         assert!(diff.contains("+++ current/opencode.json"), "{diff}");
         assert!(diff.contains("@@ -"), "{diff}");
