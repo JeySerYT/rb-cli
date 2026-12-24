@@ -10,10 +10,13 @@ use std::process::ExitCode;
 
 use clap::{ArgAction, Parser, Subcommand};
 
-use rb_tui::config;
-use rb_tui::paths;
 use rb_tui::settings::Settings;
 use rb_tui::utils::Paint;
+#[allow(unused_imports)]
+use rb_tui::{
+    api, app, catalog, config, debug, guard, metrics, paths, probe, redact, refs, settings, status,
+    sync, update, utils,
+};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
