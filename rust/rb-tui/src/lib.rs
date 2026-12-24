@@ -23,6 +23,7 @@ pub mod picker;
 pub mod probe;
 pub mod redact;
 pub mod refs;
+pub mod render;
 pub mod schedule;
 pub mod settings;
 pub mod setup;
