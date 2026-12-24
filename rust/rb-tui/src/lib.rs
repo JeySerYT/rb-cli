@@ -3,6 +3,7 @@
 //! Python-реализация остаётся эталоном поведения: модули переносятся по одному
 //! и сверяются с `rb_tui/*.py` и тестами из `tests/`.
 
+pub mod agents;
 pub mod alerts;
 pub mod api;
 pub mod app;
