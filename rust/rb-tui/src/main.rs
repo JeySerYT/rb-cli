@@ -21,6 +21,7 @@ use rb_tui::{
 // Временные объявления до правки запрещённого `lib.rs`: так модули собираются
 // и тестируются в бинарном таргете. В библиотеке им нужны `pub mod commands;`
 // и `pub mod agent;`.
+pub mod agent;
 pub mod commands;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
