@@ -10,10 +10,18 @@ use std::process::ExitCode;
 
 use clap::{ArgAction, Parser, Subcommand};
 
-use rb_tui::config;
-use rb_tui::paths;
 use rb_tui::settings::Settings;
 use rb_tui::utils::Paint;
+#[allow(unused_imports)]
+use rb_tui::{
+    api, app, catalog, config, debug, guard, metrics, paths, probe, redact, refs, settings, status,
+    sync, update, utils,
+};
+
+// Временные объявления до правки запрещённого `lib.rs`: так модули собираются
+// и тестируются в бинарном таргете. В библиотеке им нужны `pub mod commands;`
+// и `pub mod agent;`.
+pub mod commands;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
