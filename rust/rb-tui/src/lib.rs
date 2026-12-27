@@ -9,6 +9,7 @@ pub mod alerts;
 pub mod api;
 pub mod app;
 pub mod catalog;
+pub mod cli;
 pub mod commands;
 pub mod config;
 pub mod console;
