@@ -309,7 +309,11 @@ where
 
     let total = round3(now());
     let content = parts.concat();
-    let tokens = if usage_tokens > 0 { usage_tokens } else { chunks };
+    let tokens = if usage_tokens > 0 {
+        usage_tokens
+    } else {
+        chunks
+    };
     StreamResult {
         ttft: first,
         tts: second,
@@ -348,9 +352,7 @@ fn error_message(code: u16, body: &str) -> String {
         .find_map(|key| error.get(*key))
         .and_then(|value| match value {
             Value::String(text) if !text.is_empty() => Some(text.clone()),
-            Value::Number(number) if number.as_f64() != Some(0.0) => {
-                Some(number.to_string())
-            }
+            Value::Number(number) if number.as_f64() != Some(0.0) => Some(number.to_string()),
             Value::Bool(true) => Some("True".to_string()),
             _ => None,
         });
@@ -404,10 +406,7 @@ pub fn stream_request(
     if stream {
         payload.insert("stream".to_string(), Value::Bool(true));
         if include_usage {
-            payload.insert(
-                "stream_options".to_string(),
-                json!({"include_usage": true}),
-            );
+            payload.insert("stream_options".to_string(), json!({"include_usage": true}));
         }
     }
     let body = serde_json::to_vec(&Value::Object(payload)).map_err(|e| e.to_string())?;
@@ -427,19 +426,9 @@ pub fn stream_request(
                 && (code == 400 || code == 422)
                 && low.contains("stream_options")
             {
-                return stream_request(
-                    base,
-                    key,
-                    model,
-                    prompt,
-                    max_tokens,
-                    true,
-                    timeout,
-                    false,
-                );
+                return stream_request(base, key, model, prompt, max_tokens, true, timeout, false);
             }
-            if stream && (code == 400 || code == 404 || code == 422) && low.contains("stream")
-            {
+            if stream && (code == 400 || code == 404 || code == 422) && low.contains("stream") {
                 return stream_request(
                     base,
                     key,
@@ -462,15 +451,10 @@ pub fn stream_request(
         }
     };
 
-    let content_type = response
-        .header("content-type")
-        .unwrap_or("")
-        .to_string();
+    let content_type = response.header("content-type").unwrap_or("").to_string();
     if content_type.contains("text/event-stream") {
         let reader = BufReader::new(response.into_reader());
-        let lines = reader
-            .lines()
-            .map_while(|line| line.ok());
+        let lines = reader.lines().map_while(|line| line.ok());
         let stats = read_stream_lines(lines, || started.elapsed().as_secs_f64());
         if stats.ttft.is_none() {
             if stats.reasoning_chunks > 0 {
@@ -673,15 +657,7 @@ where
                 continue;
             }
             telemetry_probe(paths, model, "SKIP", ttft, tot, tokens);
-            return (
-                "SKIP".to_string(),
-                None,
-                None,
-                tot,
-                0,
-                String::new(),
-                msg,
-            );
+            return ("SKIP".to_string(), None, None, tot, 0, String::new(), msg);
         }
         let retryable = status == "ERR" && is_retryable(&msg);
         if retryable && attempt < retries {
@@ -748,21 +724,9 @@ where
             if progress {
                 clear_progress();
             }
-            return Err(ProbeThrottled {
-                msg,
-                results,
-            });
+            return Err(ProbeThrottled { msg, results });
         }
-        results.push((
-            model.clone(),
-            status,
-            ttft,
-            tts,
-            tot,
-            tokens,
-            fp,
-            msg,
-        ));
+        results.push((model.clone(), status, ttft, tts, tot, tokens, fp, msg));
         if progress {
             eprint!("\r  проверено {}/{}...", index + 1, total);
         }
@@ -784,10 +748,8 @@ fn call_or_throttle(
     max_tokens: u32,
     timeout: Duration,
 ) -> Result<ProbeResult, ProbeError> {
-    let result = stream_request(
-        base, key, model, prompt, max_tokens, true, timeout, true,
-    )
-    .map_err(ProbeError::Url)?;
+    let result = stream_request(base, key, model, prompt, max_tokens, true, timeout, true)
+        .map_err(ProbeError::Url)?;
     if result.status == "THROTTLE" {
         return Err(ProbeError::Throttled(ProbeThrottled {
             msg: result.msg,
@@ -817,14 +779,7 @@ pub fn bench_model(
     let delay = delay.unwrap_or_else(guard::default_delay);
     let mut rows = Vec::new();
     for (index, prompt) in prompts.iter().enumerate() {
-        let r = call_or_throttle(
-            base,
-            key,
-            model,
-            prompt,
-            200,
-            Duration::from_secs(60),
-        )?;
+        let r = call_or_throttle(base, key, model, prompt, 200, Duration::from_secs(60))?;
         rows.push(json!({
             "prompt": index + 1,
             "status": r.status,
@@ -861,11 +816,7 @@ pub fn speed_test(
         Duration::from_secs(60),
     )?;
     if r.status != "OK" {
-        let message = if r.msg.is_empty() {
-            r.status
-        } else {
-            r.msg
-        };
+        let message = if r.msg.is_empty() { r.status } else { r.msg };
         return Ok((None, message));
     }
     let Some(tps) = effective_tps(&r) else {
@@ -894,14 +845,7 @@ pub fn compare_models(
         let mut row = Map::new();
         row.insert("prompt".to_string(), json!(index + 1));
         for (label, model) in [("A", model_a), ("B", model_b)] {
-            let r = call_or_throttle(
-                base,
-                key,
-                model,
-                prompt,
-                200,
-                Duration::from_secs(60),
-            )?;
+            let r = call_or_throttle(base, key, model, prompt, 200, Duration::from_secs(60))?;
             calls += 1;
             row.insert(format!("status_{label}"), json!(r.status));
             row.insert(format!("ttft_{label}"), json!(r.ttft));

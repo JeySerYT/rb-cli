@@ -81,11 +81,7 @@ pub fn run(argv: &[String]) -> i32 {
     if let Some(key) = args.key.as_deref().filter(|value| !value.is_empty()) {
         std::env::set_var("REFORMBOSS_API_KEY", key);
     }
-    if let Some(base_url) = args
-        .base_url
-        .as_deref()
-        .filter(|value| !value.is_empty())
-    {
+    if let Some(base_url) = args.base_url.as_deref().filter(|value| !value.is_empty()) {
         std::env::set_var("REFORMBOSS_API_BASE_URL", base_url);
     }
 

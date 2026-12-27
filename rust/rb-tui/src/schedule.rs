@@ -224,9 +224,7 @@ fn user_config_dir() -> PathBuf {
     let env = paths::env_map();
     let home = paths::home_dir(&env);
     match env.get("XDG_CONFIG_HOME").map(|value| value.trim()) {
-        Some(value) if !value.is_empty() => {
-            paths::expand_path(value, &home, &env)
-        }
+        Some(value) if !value.is_empty() => paths::expand_path(value, &home, &env),
         _ => home.join(".config"),
     }
 }
@@ -417,17 +415,11 @@ fn install_windows(cmd: &[String], every: u64) -> (bool, String) {
     if let Err(error) = write_utf16(&launcher, &windows_launcher_text(cmd)) {
         return (false, format!("не записал автозапуск: {error}"));
     }
-    let value = windows_run_value(&[
-        "wscript.exe".to_string(),
-        launcher.display().to_string(),
-    ]);
+    let value = windows_run_value(&["wscript.exe".to_string(), launcher.display().to_string()]);
     if let Err(error) = registry_set(&value) {
         return (false, format!("не записал автозапуск: {error}"));
     }
-    let started = start_now(&[
-        "wscript.exe".to_string(),
-        launcher.display().to_string(),
-    ]);
+    let started = start_now(&["wscript.exe".to_string(), launcher.display().to_string()]);
     let suffix = if started {
         ", агент запущен"
     } else {
@@ -544,12 +536,7 @@ fn uninstall_windows() -> (bool, String) {
     match fs::remove_file(&launcher) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return (
-                false,
-                format!("не удалил {}: {error}", launcher.display()),
-            )
-        }
+        Err(error) => return (false, format!("не удалил {}: {error}", launcher.display())),
     }
     if removed {
         (true, "автозапуск удалён".to_string())
@@ -590,12 +577,7 @@ fn uninstall_linux() -> (bool, String) {
     match fs::remove_file(&service) {
         Ok(()) => removed = true,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => {
-            return (
-                false,
-                format!("не удалил {}: {error}", service.display()),
-            )
-        }
+        Err(error) => return (false, format!("не удалил {}: {error}", service.display())),
     }
     if has_systemctl {
         let _ = run(&[
@@ -640,7 +622,10 @@ fn status_windows() -> (bool, String) {
 fn status_launchd() -> (bool, String) {
     let path = launchd_plist_path();
     if path.exists() {
-        (true, format!("launchd-агент установлен: {}", path.display()))
+        (
+            true,
+            format!("launchd-агент установлен: {}", path.display()),
+        )
     } else {
         (false, "launchd-агент не установлен".to_string())
     }
@@ -692,9 +677,15 @@ mod tests {
     fn agent_command_runs_the_agent() {
         let cmd = agent_command_for(Path::new(r"C:\x\rb-tui.exe"), 300, 1);
         assert_eq!(cmd[0], r"C:\x\rb-tui.exe");
-        assert_eq!(cmd[1..], ["agent", "run", "--every", "300", "--probe-budget", "1"]);
+        assert_eq!(
+            cmd[1..],
+            ["agent", "run", "--every", "300", "--probe-budget", "1"]
+        );
         let live = agent_command(600, 2);
-        assert_eq!(live[1..], ["agent", "run", "--every", "600", "--probe-budget", "2"]);
+        assert_eq!(
+            live[1..],
+            ["agent", "run", "--every", "600", "--probe-budget", "2"]
+        );
     }
 
     #[test]
@@ -710,18 +701,9 @@ mod tests {
 
     #[test]
     fn windows_run_value_follows_list2cmdline() {
-        assert_eq!(
-            windows_run_value(&["a\"b".to_string()]),
-            "a\\\"b"
-        );
-        assert_eq!(
-            windows_run_value(&["a\\".to_string()]),
-            "a\\"
-        );
-        assert_eq!(
-            windows_run_value(&["a b\\".to_string()]),
-            "\"a b\\\\\""
-        );
+        assert_eq!(windows_run_value(&["a\"b".to_string()]), "a\\\"b");
+        assert_eq!(windows_run_value(&["a\\".to_string()]), "a\\");
+        assert_eq!(windows_run_value(&["a b\\".to_string()]), "\"a b\\\\\"");
         assert_eq!(windows_run_value(&[String::new()]), "\"\"");
     }
 
@@ -754,10 +736,8 @@ mod tests {
 
     #[test]
     fn systemd_service_quotes_paths_with_spaces() {
-        let text = systemd_service_text(&[
-            "/opt/my tools/rb-tui".to_string(),
-            "--daemon".to_string(),
-        ]);
+        let text =
+            systemd_service_text(&["/opt/my tools/rb-tui".to_string(), "--daemon".to_string()]);
         assert!(text.contains("'/opt/my tools/rb-tui' --daemon"));
     }
 

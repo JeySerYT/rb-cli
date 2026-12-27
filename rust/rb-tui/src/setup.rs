@@ -83,21 +83,11 @@ impl Context {
     }
 
     fn ok(&self, target: &str, message: &str) -> String {
-        format!(
-            "  {}  {:<9} {}",
-            self.paint.green("OK"),
-            target,
-            message
-        )
+        format!("  {}  {:<9} {}", self.paint.green("OK"), target, message)
     }
 
     fn warn(&self, target: &str, message: &str) -> String {
-        format!(
-            "  {}  {:<9} {}",
-            self.paint.yellow(".."),
-            target,
-            message
-        )
+        format!("  {}  {:<9} {}", self.paint.yellow(".."), target, message)
     }
 }
 
@@ -322,10 +312,7 @@ pub fn comment_spans(text: &str) -> Vec<(usize, usize)> {
 /// Последний значимый байт текста без пробелов и комментариев.
 pub fn last_significant(text: &str, comments: &[(usize, usize)]) -> Option<usize> {
     let bytes = text.as_bytes();
-    let by_end: HashMap<usize, usize> = comments
-        .iter()
-        .map(|&(start, end)| (end, start))
-        .collect();
+    let by_end: HashMap<usize, usize> = comments.iter().map(|&(start, end)| (end, start)).collect();
     let mut i = bytes.len();
     while i > 0 {
         let j = i - 1;
@@ -351,9 +338,7 @@ pub fn insert_member(text: &str, open_idx: usize, close_idx: usize, member_text:
         Some(sig) if inner.as_bytes()[sig] == b',' => inner.to_string(),
         Some(sig) => format!("{},{}", &inner[..sig + 1], &inner[sig + 1..]),
     };
-    let body = body
-        .trim_end_matches([' ', '\t', '\r', '\n'])
-        .to_string();
+    let body = body.trim_end_matches([' ', '\t', '\r', '\n']).to_string();
     let line_start = text[open_idx..close_idx]
         .rfind('\n')
         .map(|offset| open_idx + offset);
@@ -506,10 +491,7 @@ pub fn merge_provider(
             };
             if container == "providers" {
                 if !existing.contains_key("name") {
-                    existing.insert(
-                        "name".to_string(),
-                        Value::String("ReformBoss".to_string()),
-                    );
+                    existing.insert("name".to_string(), Value::String("ReformBoss".to_string()));
                 }
                 if !existing.contains_key("package") {
                     existing.insert(
@@ -600,10 +582,7 @@ pub fn resolve_key(
             .map(|value| value.trim())
             .filter(|value| !value.is_empty())
         {
-            return (
-                Some(value.to_string()),
-                Some(format!("переменная {name}")),
-            );
+            return (Some(value.to_string()), Some(format!("переменная {name}")));
         }
     }
     if let Some(stored) = utils::load_stored_key(&ctx.cache) {
@@ -725,8 +704,14 @@ pub fn detect_agents(env: &HashMap<String, String>, home: &Path) -> BTreeSet<Str
         .map(|value| value.trim())
         .unwrap_or("");
     let cursor_paths = [
-        Path::new(local).join("Programs").join("cursor").join("Cursor.exe"),
-        Path::new(local).join("Programs").join("Cursor").join("Cursor.exe"),
+        Path::new(local)
+            .join("Programs")
+            .join("cursor")
+            .join("Cursor.exe"),
+        Path::new(local)
+            .join("Programs")
+            .join("Cursor")
+            .join("Cursor.exe"),
         home.join(".cursor"),
     ];
     if cursor_paths.iter().any(|path| path.exists()) || which("cursor", env) {
@@ -1133,10 +1118,7 @@ pub fn write_snippet(
     ctx: &Context,
 ) -> (Vec<String>, PathBuf) {
     let primary = primary_model(&detail_ids(details), None);
-    let path = snippet_dir(ctx).join(format!(
-        "reformboss.{target}{}",
-        agents::extension(target)
-    ));
+    let path = snippet_dir(ctx).join(format!("reformboss.{target}{}", agents::extension(target)));
     let text = match agents::render(target, details, base, Some(key), primary.as_deref()) {
         Ok(text) => text,
         Err(error) => {
@@ -1210,10 +1192,7 @@ pub fn select_targets(
     env: &HashMap<String, String>,
     home: &Path,
 ) -> Vec<String> {
-    let all: Vec<String> = agents::targets()
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+    let all: Vec<String> = agents::targets().into_iter().map(str::to_string).collect();
     if let Some(requested) = requested.filter(|list| !list.is_empty()) {
         let names: Vec<String> = requested
             .iter()
@@ -1613,10 +1592,8 @@ where
         if target == "opencode" {
             continue;
         }
-        let snippet = snippet_dir(ctx).join(format!(
-            "reformboss.{target}{}",
-            agents::extension(target)
-        ));
+        let snippet =
+            snippet_dir(ctx).join(format!("reformboss.{target}{}", agents::extension(target)));
         let configured = checks
             .iter()
             .find(|(name, _)| *name == target)
@@ -1643,11 +1620,7 @@ where
                 paint.yellow("..")
             );
         } else {
-            let _ = writeln!(
-                out,
-                "  {}  {target:<9} не найден",
-                paint.dim("--")
-            );
+            let _ = writeln!(out, "  {}  {target:<9} не найден", paint.dim("--"));
         }
     }
     let _ = writeln!(out);
@@ -1655,9 +1628,7 @@ where
         let _ = writeln!(
             out,
             "{}",
-            paint.red(&format!(
-                "  проблем: {problems}. Исправление: rb-tui setup"
-            ))
+            paint.red(&format!("  проблем: {problems}. Исправление: rb-tui setup"))
         );
         1
     } else {
@@ -1731,11 +1702,7 @@ mod tests {
         }
     }
 
-    fn ok_fetch(
-        _source: &str,
-        _base: Option<&str>,
-        _key: Option<&str>,
-    ) -> Result<Catalog, String> {
+    fn ok_fetch(_source: &str, _base: Option<&str>, _key: Option<&str>) -> Result<Catalog, String> {
         Ok(live_catalog())
     }
 
@@ -1850,10 +1817,7 @@ mod tests {
         })
         .to_string();
         let (out, _primary) = merge_provider(&raw, "https://x/v1", "k", &details()).unwrap();
-        assert_eq!(
-            json_value(&out)["model"],
-            "reformboss/deepseek-v4-flash"
-        );
+        assert_eq!(json_value(&out)["model"], "reformboss/deepseek-v4-flash");
     }
 
     #[test]
@@ -1901,10 +1865,7 @@ mod tests {
         let mut block = Map::new();
         block.insert("A".to_string(), Value::String("2".to_string()));
         let out = merge_env(raw, &block).unwrap();
-        assert_eq!(
-            json_value(&out),
-            json!({"env": {"KEEP": "1", "A": "2"}})
-        );
+        assert_eq!(json_value(&out), json!({"env": {"KEEP": "1", "A": "2"}}));
     }
 
     #[test]
@@ -1968,11 +1929,7 @@ mod tests {
             "https://api.reformboss.com/v1"
         );
         assert_eq!(
-            resolve_base(
-                Some("https://a/v1/"),
-                &Map::new(),
-                &HashMap::new()
-            ),
+            resolve_base(Some("https://a/v1/"), &Map::new(), &HashMap::new()),
             "https://a/v1"
         );
     }
@@ -1988,10 +1945,7 @@ mod tests {
 
     #[test]
     fn primary_model_uses_live_report() {
-        let models = vec![
-            "deepseek-v4-pro".to_string(),
-            "kimi-k3".to_string(),
-        ];
+        let models = vec!["deepseek-v4-pro".to_string(), "kimi-k3".to_string()];
         let mut report = picker::Report::default();
         report.ok = true;
         report.models.insert(
@@ -2198,8 +2152,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let ctx = context(root, HashMap::new(), root.join("opencode.json"));
-        let (_lines, path) =
-            install_snippet("cline", &details(), "https://x/v1", "k", false, &ctx);
+        let (_lines, path) = install_snippet("cline", &details(), "https://x/v1", "k", false, &ctx);
         assert!(path.is_file());
         assert!(path.to_string_lossy().contains("cline"));
         assert!(path.starts_with(root.join("cache").join("agent-configs")));
@@ -2292,11 +2245,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let config = root.join("opencode.json");
-        write_configured(
-            &config,
-            &["gone", "deepseek-v4-pro"],
-            "reformboss/gone",
-        );
+        write_configured(&config, &["gone", "deepseek-v4-pro"], "reformboss/gone");
         let ctx = context(root, HashMap::new(), config);
         let cfg = settings(&[("apiKey", "k"), ("baseURL", "https://x/v1")]);
         let mut out = Vec::new();

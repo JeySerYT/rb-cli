@@ -171,11 +171,20 @@ mod tests {
 
     #[test]
     fn cache_files_follow_python_names() {
-        let paths = AppPaths::new(PathBuf::from("/tmp/opencode.json"), PathBuf::from("/tmp/cache"));
+        let paths = AppPaths::new(
+            PathBuf::from("/tmp/opencode.json"),
+            PathBuf::from("/tmp/cache"),
+        );
         assert_eq!(paths.state(), Path::new("/tmp/cache/catalog-state.json"));
         assert_eq!(paths.missing(), Path::new("/tmp/cache/missing.json"));
-        assert_eq!(paths.metrics_log(), Path::new("/tmp/cache/metrics-history.jsonl"));
-        assert_eq!(paths.debug_errors(), Path::new("/tmp/cache/debug/errors.jsonl"));
+        assert_eq!(
+            paths.metrics_log(),
+            Path::new("/tmp/cache/metrics-history.jsonl")
+        );
+        assert_eq!(
+            paths.debug_errors(),
+            Path::new("/tmp/cache/debug/errors.jsonl")
+        );
         assert_eq!(paths.status_cache(), Path::new("/tmp/cache/status.json"));
     }
 

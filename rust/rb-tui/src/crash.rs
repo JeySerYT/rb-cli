@@ -73,8 +73,16 @@ fn locale_name() -> String {
     env::var("LC_ALL")
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .or_else(|| env::var("LC_MESSAGES").ok().filter(|value| !value.trim().is_empty()))
-        .or_else(|| env::var("LANG").ok().filter(|value| !value.trim().is_empty()))
+        .or_else(|| {
+            env::var("LC_MESSAGES")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .or_else(|| {
+            env::var("LANG")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
         .unwrap_or_else(|| "?".to_string())
 }
 
@@ -101,7 +109,11 @@ pub fn diag_block_with_argv(
     argv: &[String],
 ) -> String {
     let tty = io::stdout().is_terminal();
-    let config_found = if paths.config.is_file() { "да" } else { "нет" };
+    let config_found = if paths.config.is_file() {
+        "да"
+    } else {
+        "нет"
+    };
     let mut lines = vec![
         format!("версия: {}", version()),
         "запуск: бинарник".to_string(),
@@ -166,12 +178,7 @@ pub fn issue_title(exc_type: Option<&str>, exc: Option<&str>) -> String {
 }
 
 /// Тело Issue по шаблону `bug_report.md`.
-pub fn format_body(
-    paths: &AppPaths,
-    exc_type: &str,
-    exc: &str,
-    traceback: Option<&str>,
-) -> String {
+pub fn format_body(paths: &AppPaths, exc_type: &str, exc: &str, traceback: Option<&str>) -> String {
     let error = short(&format!("{exc_type}: {exc}"), 300);
     let diagnostic = diag_block(paths, Some(exc_type), Some(exc), traceback);
     [
@@ -302,9 +309,7 @@ pub fn last_report(cache: &Path) -> Option<PathBuf> {
 /// Открыть ссылку в браузере. Ошибка запуска не должна ронять команду.
 pub fn open_issue(url: &str) -> bool {
     let result = if cfg!(windows) {
-        Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .status()
+        Command::new("cmd").args(["/C", "start", "", url]).status()
     } else if cfg!(target_os = "macos") {
         Command::new("open").arg(url).status()
     } else {
@@ -537,7 +542,11 @@ mod tests {
         let paths = paths_in(tmp.path());
         let cases = [
             (
-                vec!["rb-tui".to_string(), "--key".to_string(), "MY_SECRET_KEY".to_string()],
+                vec![
+                    "rb-tui".to_string(),
+                    "--key".to_string(),
+                    "MY_SECRET_KEY".to_string(),
+                ],
                 "MY_SECRET_KEY",
             ),
             (

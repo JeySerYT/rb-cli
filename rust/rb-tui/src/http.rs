@@ -55,21 +55,15 @@ impl std::error::Error for HttpError {}
 pub fn check_url(url: &str) -> Result<(), HttpError> {
     let text = url.trim();
     let Some((scheme, rest)) = text.split_once("://") else {
-        return Err(HttpError::transport(format!(
-            "недопустимый URL: {text:?}"
-        )));
+        return Err(HttpError::transport(format!("недопустимый URL: {text:?}")));
     };
     let scheme = scheme.to_ascii_lowercase();
     if scheme != "http" && scheme != "https" {
-        return Err(HttpError::transport(format!(
-            "недопустимый URL: {text:?}"
-        )));
+        return Err(HttpError::transport(format!("недопустимый URL: {text:?}")));
     }
     let host = rest.split(['/', '?', '#']).next().unwrap_or("");
     if host.is_empty() || host.contains(char::is_whitespace) {
-        return Err(HttpError::transport(format!(
-            "недопустимый URL: {text:?}"
-        )));
+        return Err(HttpError::transport(format!("недопустимый URL: {text:?}")));
     }
     Ok(())
 }

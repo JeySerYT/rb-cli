@@ -383,10 +383,7 @@ pub fn dump_text(paths: &AppPaths, limit: usize) -> String {
     let mut lines = vec![
         format!("телеметрия: {status}"),
         format!("адрес отправки: {url}"),
-        format!(
-            "событий в очереди: {} (лимит {MAX_EVENTS})",
-            items.len()
-        ),
+        format!("событий в очереди: {} (лимит {MAX_EVENTS})", items.len()),
         format!("файл: {}", paths.telemetry().display()),
         format!("установка: {}", install_id(paths)),
     ];
@@ -576,15 +573,9 @@ mod tests {
     }
 
     /// Локальный HTTP-приёмник: один запрос, тело отдаётся обработчику.
-    fn receiver(
-        handler: impl FnOnce(Value) + Send + 'static,
-    ) -> (String, JoinHandle<()>) {
+    fn receiver(handler: impl FnOnce(Value) + Send + 'static) -> (String, JoinHandle<()>) {
         let server = tiny_http::Server::http("127.0.0.1:0").expect("локальный сервер");
-        let port = server
-            .server_addr()
-            .to_ip()
-            .expect("IPv4-адрес")
-            .port();
+        let port = server.server_addr().to_ip().expect("IPv4-адрес").port();
         let handle = std::thread::spawn(move || {
             let mut request = server
                 .recv_timeout(Duration::from_secs(5))
@@ -619,7 +610,10 @@ mod tests {
     #[test]
     fn endpoint_prefers_environment() {
         assert_eq!(
-            endpoint_with(Some(" https://from-env.example "), "https://from-settings.example"),
+            endpoint_with(
+                Some(" https://from-env.example "),
+                "https://from-settings.example"
+            ),
             "https://from-env.example"
         );
         assert_eq!(
@@ -713,12 +707,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let paths = paths_in(tmp.path());
         let long = "x".repeat(500) + "\nвторая строка";
-        record(
-            &paths,
-            "cli",
-            &[("command", Field::text(&long))],
-            false,
-        );
+        record(&paths, "cli", &[("command", Field::text(&long))], false);
         let items = unique_events(&paths);
         let command = items[0]["command"].as_str().unwrap();
         assert_eq!(command.chars().count(), MAX_TEXT);
@@ -809,7 +798,10 @@ mod tests {
         let items = unique_events(&paths);
         assert_eq!(items.len(), MAX_EVENTS);
         assert_eq!(items[0]["command"], "c30");
-        assert_eq!(items[MAX_EVENTS - 1]["command"], format!("c{}", MAX_EVENTS + 29));
+        assert_eq!(
+            items[MAX_EVENTS - 1]["command"],
+            format!("c{}", MAX_EVENTS + 29)
+        );
     }
 
     #[test]
@@ -879,7 +871,12 @@ mod tests {
         set_settings(&paths, &url, true);
         for index in 0..3 {
             let command = format!("c{index}");
-            assert!(record(&paths, "cli", &[("command", Field::text(&command))], false));
+            assert!(record(
+                &paths,
+                "cli",
+                &[("command", Field::text(&command))],
+                false
+            ));
         }
         let (sent, message) = flush(&paths, false, Duration::from_secs(5));
         server.join().unwrap();

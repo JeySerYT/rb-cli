@@ -63,7 +63,10 @@ fn home() -> String {
 pub fn sanitize(value: &str) -> String {
     let mut text = ansi().replace_all(value, "").into_owned();
     for rule in rules() {
-        text = rule.pattern.replace_all(&text, rule.replacement).into_owned();
+        text = rule
+            .pattern
+            .replace_all(&text, rule.replacement)
+            .into_owned();
     }
     let home = home();
     if !home.is_empty() && home != "/" && home != "\\" {
@@ -82,7 +85,13 @@ pub fn short(value: &str, limit: usize) -> String {
     }
 }
 
-const SENSITIVE_FLAGS: [&str; 5] = ["--webhook", "--key", "--api-key", "--token", "--telemetry-url"];
+const SENSITIVE_FLAGS: [&str; 5] = [
+    "--webhook",
+    "--key",
+    "--api-key",
+    "--token",
+    "--telemetry-url",
+];
 const URL_FLAGS: [&str; 1] = ["--base-url"];
 
 /// Схема + хост + путь, без логина, пароля и query.
@@ -99,7 +108,11 @@ pub fn safe_url(raw: &str) -> String {
     if host_port.is_empty() || host_port.contains(char::is_whitespace) {
         return "<адрес не разобран>".to_string();
     }
-    let path = tail.split(['?', '#']).next().unwrap_or("").trim_end_matches('/');
+    let path = tail
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/');
     format!("{scheme}://{host_port}{path}")
 }
 

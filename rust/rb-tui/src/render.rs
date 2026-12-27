@@ -72,7 +72,10 @@ fn source_suffix(paint: &Paint, source_meta: Option<&CatalogMeta>) -> String {
     };
     let mut source = format!(" · {}", meta.source.as_str());
     if let Some(age) = meta.age_seconds {
-        source.push_str(&format!(" {}", paint.dim(&format!("({})", age_text(Some(age as i64))))));
+        source.push_str(&format!(
+            " {}",
+            paint.dim(&format!("({})", age_text(Some(age as i64))))
+        ));
     }
     source
 }
@@ -410,10 +413,7 @@ pub fn render_compact(
         }
         _ => String::new(),
     };
-    out.push_str(&format!(
-        "  {}{when}\n",
-        delta.join(&paint.dim(" · "))
-    ));
+    out.push_str(&format!("  {}{when}\n", delta.join(&paint.dim(" · "))));
     out
 }
 
@@ -471,11 +471,7 @@ fn status_badge(paint: &Paint, status: &str) -> String {
 }
 
 /// Таблица проверки доступности моделей.
-pub fn render_test_table(
-    paint: &Paint,
-    results: &[ProbeRow],
-    metrics: &Metrics,
-) -> String {
+pub fn render_test_table(paint: &Paint, results: &[ProbeRow], metrics: &Metrics) -> String {
     let width = console::terminal_width();
     let name_w = 18usize.max(32usize.min(width.saturating_sub(34)));
     let mut out = String::new();
@@ -574,8 +570,14 @@ fn num_values(values: &[Option<f64>]) -> Vec<f64> {
 
 /// Топ N моделей по TTFT, TPS, success rate или combined-оценке.
 pub fn render_top(paint: &Paint, metrics: &Metrics, n: usize, sort_by: &str) -> String {
-    let mut scored: Vec<(f64, Option<f64>, Option<f64>, Option<i64>, &'static str, String)> =
-        Vec::new();
+    let mut scored: Vec<(
+        f64,
+        Option<f64>,
+        Option<f64>,
+        Option<i64>,
+        &'static str,
+        String,
+    )> = Vec::new();
     for mid in metrics.keys() {
         let st = model_status(metrics, mid);
         let avg_t = avg_ttft(metrics, mid);
@@ -812,10 +814,7 @@ pub fn render_stats(paint: &Paint, metrics: &Metrics) -> String {
 /// Детальная информация о модели.
 pub fn render_info(paint: &Paint, model_id: &str, metrics: &Metrics) -> String {
     let Some(st) = full_stats(metrics, model_id) else {
-        return format!(
-            "{}\n",
-            paint.dim(&format!("  нет данных для {model_id}"))
-        );
+        return format!("{}\n", paint.dim(&format!("  нет данных для {model_id}")));
     };
 
     let status = st["status"].as_str().unwrap_or("dead");
@@ -945,16 +944,10 @@ pub fn render_history_ascii(
     width: usize,
 ) -> String {
     let Some(hist) = metrics.get(model_id) else {
-        return format!(
-            "{}\n",
-            paint.dim(&format!("  нет истории для {model_id}"))
-        );
+        return format!("{}\n", paint.dim(&format!("  нет истории для {model_id}")));
     };
     if hist.is_empty() {
-        return format!(
-            "{}\n",
-            paint.dim(&format!("  нет истории для {model_id}"))
-        );
+        return format!("{}\n", paint.dim(&format!("  нет истории для {model_id}")));
     }
 
     let ok_entries: Vec<(&str, f64)> = hist
@@ -1032,12 +1025,7 @@ pub fn sparkline(values: &[Option<f64>]) -> String {
 }
 
 /// Компактный тренд TTFT/TTS/TPS по полной истории.
-pub fn render_trend(
-    paint: &Paint,
-    model_id: &str,
-    entries: &[Value],
-    limit: usize,
-) -> String {
+pub fn render_trend(paint: &Paint, model_id: &str, entries: &[Value], limit: usize) -> String {
     let filtered: Vec<&Value> = entries
         .iter()
         .filter(|entry| {
@@ -1051,10 +1039,7 @@ pub fn render_trend(
     let start = filtered.len().saturating_sub(limit);
     let entries = &filtered[start..];
     if entries.is_empty() {
-        return format!(
-            "{}\n",
-            paint.dim(&format!("  нет истории для {model_id}"))
-        );
+        return format!("{}\n", paint.dim(&format!("  нет истории для {model_id}")));
     }
 
     let ok: Vec<&Value> = entries
@@ -1070,7 +1055,10 @@ pub fn render_trend(
     }
 
     let mut out = String::new();
-    out.push_str(&format!("{}\n", paint.bold(&format!("  ТРЕНД: {model_id}"))));
+    out.push_str(&format!(
+        "{}\n",
+        paint.bold(&format!("  ТРЕНД: {model_id}"))
+    ));
     out.push_str(&format!(
         "{}\n",
         paint.dim(&format!(
@@ -1165,10 +1153,7 @@ pub fn render_lifetime(paint: &Paint, metrics: &Metrics) -> String {
     });
 
     let mut out = String::new();
-    out.push_str(&format!(
-        "{}\n",
-        paint.bold("  ВРЕМЯ ЖИЗНИ МОДЕЛЕЙ")
-    ));
+    out.push_str(&format!("{}\n", paint.bold("  ВРЕМЯ ЖИЗНИ МОДЕЛЕЙ")));
     out.push_str("  Модель                             Появилась          Проверок  Успешно \n");
     for (mid, info) in rows {
         let first = vtext(info.get("first_seen"));
@@ -1269,17 +1254,11 @@ pub fn render_grouped_by_owner(
                 "other".to_string()
             }
         });
-        groups
-            .entry(owner.to_lowercase())
-            .or_default()
-            .push(mid);
+        groups.entry(owner.to_lowercase()).or_default().push(mid);
     }
 
     let mut out = String::new();
-    out.push_str(&format!(
-        "{}\n",
-        paint.bold("  ГРУППИРОВКА ПО ПРОВАЙДЕРУ")
-    ));
+    out.push_str(&format!("{}\n", paint.bold("  ГРУППИРОВКА ПО ПРОВАЙДЕРУ")));
     for (owner, models) in &groups {
         let stable_n = models
             .iter()
@@ -1385,9 +1364,7 @@ pub fn render_compare_results(
         "{}\n",
         paint.bold(&format!("  СРАВНЕНИЕ: {model_a} vs {model_b}"))
     ));
-    out.push_str(
-        "  Промпт   TTFT A    TTFT B    TPS A    TPS B    Токены A  Токены B \n",
-    );
+    out.push_str("  Промпт   TTFT A    TTFT B    TPS A    TPS B    Токены A  Токены B \n");
     for row in results {
         let fmt = |key: &str, suffix: &str| match row.get(key).filter(|value| !value.is_null()) {
             Some(value) => format!("{value}{suffix}"),
@@ -1624,26 +1601,20 @@ mod tests {
             sparkline(&[Some(2.0), Some(2.0), Some(2.0)]),
             "▄▄▄".to_string()
         );
-        assert_eq!(
-            sparkline(&[Some(0.0), Some(1.0)]),
-            "▁█".to_string()
-        );
+        assert_eq!(sparkline(&[Some(0.0), Some(1.0)]), "▁█".to_string());
     }
 
     #[test]
     fn top_orders_by_ttft() {
         let mut metrics = sample();
         for hour in 0..3 {
-            metrics
-                .entry("fast".to_string())
-                .or_default()
-                .push(json!({
-                    "ts": format!("2026-01-01 {hour:02}:00"),
-                    "status": "OK",
-                    "ttft": 0.5,
-                    "total_time": 0.5,
-                    "tokens": 3,
-                }));
+            metrics.entry("fast".to_string()).or_default().push(json!({
+                "ts": format!("2026-01-01 {hour:02}:00"),
+                "status": "OK",
+                "ttft": 0.5,
+                "total_time": 0.5,
+                "tokens": 3,
+            }));
         }
         let text = render_top(&plain(), &metrics, 10, "ttft");
         assert!(text.contains("ТОП ПО TTFT (2)"));
@@ -1716,14 +1687,11 @@ mod tests {
         assert!(render_anomalies(&plain(), &Metrics::new()).contains("аномалий не найдено"));
         let mut metrics = Metrics::new();
         for (index, ttft) in [1.0, 1.0, 4.0, 4.0].iter().enumerate() {
-            metrics
-                .entry("slow".to_string())
-                .or_default()
-                .push(json!({
-                    "ts": format!("2026-01-01 0{index}:00"),
-                    "status": "OK",
-                    "ttft": ttft,
-                }));
+            metrics.entry("slow".to_string()).or_default().push(json!({
+                "ts": format!("2026-01-01 0{index}:00"),
+                "status": "OK",
+                "ttft": ttft,
+            }));
         }
         let text = render_anomalies(&plain(), &metrics);
         assert!(text.contains("АНОМАЛИИ ("));

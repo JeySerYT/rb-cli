@@ -1,11 +1,14 @@
 //! Позиционные аргументы команд и нормализация в плоские атрибуты.
 
 use super::{
-    check_choice_static, parse_int, Args, AGENT_ACTIONS, CONFIG_ACTIONS, SERVE_ACTIONS,
-    STATS_VIEWS,
+    check_choice_static, parse_int, Args, AGENT_ACTIONS, CONFIG_ACTIONS, SERVE_ACTIONS, STATS_VIEWS,
 };
 
-pub(super) fn assign_positionals(args: &mut Args, cmd: Option<&str>, positionals: &[String]) -> Result<(), String> {
+pub(super) fn assign_positionals(
+    args: &mut Args,
+    cmd: Option<&str>,
+    positionals: &[String],
+) -> Result<(), String> {
     let extra = |rest: &[String]| -> Result<(), String> {
         if rest.is_empty() {
             Ok(())
@@ -144,7 +147,8 @@ pub(super) fn normalize(args: &mut Args) {
         "serve" => {
             args.serve = true;
             if args.serve_action.is_none() {
-                args.serve_action = Some(args.action.clone().unwrap_or_else(|| "start".to_string()));
+                args.serve_action =
+                    Some(args.action.clone().unwrap_or_else(|| "start".to_string()));
             }
         }
         "agent" => {

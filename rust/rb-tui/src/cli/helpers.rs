@@ -113,12 +113,7 @@ pub fn interactive() -> bool {
 }
 
 /// Бронет бюджет, выполняет сценарий и списывает только успех.
-pub fn run_probe_command(
-    paths: &AppPaths,
-    count: i64,
-    models: &[String],
-    handler: impl FnOnce(),
-) {
+pub fn run_probe_command(paths: &AppPaths, count: i64, models: &[String], handler: impl FnOnce()) {
     if !crate::commands::reserve_probes(paths, count) {
         return;
     }

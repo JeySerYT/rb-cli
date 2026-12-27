@@ -5,7 +5,7 @@
 //! файлов, что и в Python-версии. Служебное состояние `serve.json` позволяет
 //! `rb-tui serve stop` и `serve status` найти и снять запущенный дашборд.
 
-use std::collections::{BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
@@ -71,10 +71,7 @@ impl HttpResponse {
 
     /// Заголовки для `tiny_http`: Content-Type, Cache-Control и доп. поля.
     fn headers(&self) -> Vec<(&str, &str)> {
-        let mut headers = vec![
-            ("Content-Type", self.content_type.as_str()),
-            CACHE_CONTROL,
-        ];
+        let mut headers = vec![("Content-Type", self.content_type.as_str()), CACHE_CONTROL];
         for (name, value) in &self.extra_headers {
             headers.push((name.as_str(), value.as_str()));
         }
@@ -111,12 +108,7 @@ impl Dashboard {
 
     /// Ограничить запросы только локальными Host-заголовками.
     pub fn local_only(mut self) -> Self {
-        self.allowed_hosts = Some(
-            LOCAL_HOSTS
-                .iter()
-                .map(|host| (*host).to_string())
-                .collect(),
-        );
+        self.allowed_hosts = Some(LOCAL_HOSTS.iter().map(|host| (*host).to_string()).collect());
         self
     }
 
@@ -169,12 +161,8 @@ impl Dashboard {
                 Some(&model_id),
                 Some(DEFAULT_HISTORY_LIMIT),
             );
-            let detail = build_model_detail(
-                &metrics,
-                &model_id,
-                Some(&history),
-                DEFAULT_HISTORY_LIMIT,
-            );
+            let detail =
+                build_model_detail(&metrics, &model_id, Some(&history), DEFAULT_HISTORY_LIMIT);
             return match detail {
                 Some(detail) => HttpResponse::json(200, &detail),
                 None => HttpResponse::json(404, &json!({"error": "not found"})),
@@ -275,7 +263,8 @@ fn host_matches(raw_host: Option<&str>, allowed: &BTreeSet<String>) -> bool {
         raw[1..end].to_lowercase()
     } else {
         let base = raw.rsplit_once(':').map(|(head, _)| head).unwrap_or(raw);
-        base.trim_matches(|ch| ch == '[' || ch == ']').to_lowercase()
+        base.trim_matches(|ch| ch == '[' || ch == ']')
+            .to_lowercase()
     };
     allowed.contains(&host)
 }
@@ -601,20 +590,17 @@ pub fn serve(paths: &AppPaths, host: &str, port: u16) {
     };
     let mut dashboard = Dashboard::new(paths.clone());
     if LOCAL_HOSTS.contains(&host) {
-        dashboard.allowed_hosts = Some(LOCAL_HOSTS.iter().map(|item| (*item).to_string()).collect());
+        dashboard.allowed_hosts =
+            Some(LOCAL_HOSTS.iter().map(|item| (*item).to_string()).collect());
     }
     state_write(&paths.serve_state(), host, port);
     println!("  🌐 Дашборд: http://{host}:{port}");
     println!("  📡 API:     http://{host}:{port}/api/view");
     println!("  ❤️  Health:  http://{host}:{port}/health");
-    println!(
-        "  {}",
-        paint.dim("Ctrl+C или rb-tui serve stop для выхода")
-    );
+    println!("  {}", paint.dim("Ctrl+C или rb-tui serve stop для выхода"));
     let stop = AtomicBool::new(false);
     run_server(&server, &dashboard, paths, host, port, &stop);
 }
-
 
 const HTML: &str = r##"<!DOCTYPE html>
 <html lang="ru">
@@ -1408,11 +1394,7 @@ mod tests {
 
     fn listen() -> (tiny_http::Server, u16) {
         let server = tiny_http::Server::http("127.0.0.1:0").expect("локальный сервер");
-        let port = server
-            .server_addr()
-            .to_ip()
-            .expect("IPv4-адрес")
-            .port();
+        let port = server.server_addr().to_ip().expect("IPv4-адрес").port();
         (server, port)
     }
 
@@ -1515,7 +1497,14 @@ mod tests {
             let dashboard_ref = &dashboard;
             let paths_ref = &paths;
             let handle = scope.spawn(move || {
-                run_server(server_ref, dashboard_ref, paths_ref, "127.0.0.1", port, &stop_ref);
+                run_server(
+                    server_ref,
+                    dashboard_ref,
+                    paths_ref,
+                    "127.0.0.1",
+                    port,
+                    &stop_ref,
+                );
             });
             for _ in 0..100 {
                 if state_path.exists() {
@@ -1611,7 +1600,10 @@ mod tests {
 
         let json_response = dashboard.handle("GET", "/export.json", None);
         assert_eq!(json_response.status, 200);
-        assert_eq!(json_response.content_type, "application/json; charset=utf-8");
+        assert_eq!(
+            json_response.content_type,
+            "application/json; charset=utf-8"
+        );
         assert!(json_response.extra_headers.iter().any(|(name, value)| {
             name == "Content-Disposition" && value.contains("rb-tui-metrics.json")
         }));
@@ -1726,7 +1718,14 @@ mod tests {
             let dashboard_ref = &dashboard;
             let paths_ref = &paths;
             let handle = scope.spawn(move || {
-                run_server(server_ref, dashboard_ref, paths_ref, "127.0.0.1", port, &stop_ref);
+                run_server(
+                    server_ref,
+                    dashboard_ref,
+                    paths_ref,
+                    "127.0.0.1",
+                    port,
+                    &stop_ref,
+                );
             });
             // Даём циклу сервера встать на приём запросов.
             for _ in 0..100 {
@@ -1752,4 +1751,3 @@ mod tests {
         assert!(!paths.serve_state().exists());
     }
 }
-

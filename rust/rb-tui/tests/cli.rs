@@ -63,7 +63,9 @@ impl Sandbox {
             command.env("XDG_CONFIG_HOME", self.path());
             command.env("HOME", self.path().join("home"));
         }
-        command.output().expect("бинарник rb-tui должен запускаться")
+        command
+            .output()
+            .expect("бинарник rb-tui должен запускаться")
     }
 }
 

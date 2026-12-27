@@ -16,8 +16,10 @@ fn validate_command(args: &Args, cmd: &str) -> Result<(), String> {
         if view == Some("top") && args.value.is_some() && args.top.is_none() {
             return Err("stats top: N должно быть целым числом".to_string());
         }
-        if matches!(view, Some("search" | "history" | "trend" | "info" | "filter"))
-            && args.value.as_deref().map(str::is_empty).unwrap_or(true)
+        if matches!(
+            view,
+            Some("search" | "history" | "trend" | "info" | "filter")
+        ) && args.value.as_deref().map(str::is_empty).unwrap_or(true)
         {
             return Err(format!(
                 "stats {}: нужен аргумент",
@@ -31,13 +33,9 @@ fn validate_command(args: &Args, cmd: &str) -> Result<(), String> {
             return Err("--every работает с `rb-tui agent run|install|cycle`".to_string());
         }
         if args.probe_budget.is_some() && !matches!(action, Some("run" | "install" | "cycle")) {
-            return Err(
-                "--probe-budget работает с `rb-tui agent run|install|cycle`".to_string(),
-            );
+            return Err("--probe-budget работает с `rb-tui agent run|install|cycle`".to_string());
         }
-        if (args.watch_interval.is_some() || args.watch_runs.is_some())
-            && action != Some("watch")
-        {
+        if (args.watch_interval.is_some() || args.watch_runs.is_some()) && action != Some("watch") {
             return Err("--interval и --runs работают с `rb-tui agent watch`".to_string());
         }
         if args.agent_log.is_some() && action != Some("log") {
@@ -49,8 +47,7 @@ fn validate_command(args: &Args, cmd: &str) -> Result<(), String> {
     }
 
     if cmd == "config" {
-        if (args.prune_backups.is_some() || args.prune_metrics.is_some())
-            && action != Some("prune")
+        if (args.prune_backups.is_some() || args.prune_metrics.is_some()) && action != Some("prune")
         {
             return Err("--backups и --metrics работают с `rb-tui config prune`".to_string());
         }
@@ -63,19 +60,14 @@ fn validate_command(args: &Args, cmd: &str) -> Result<(), String> {
         if args.yes && action != Some("prune-unstable") {
             return Err("--yes работает с `rb-tui config prune-unstable`".to_string());
         }
-        if (args.export_path.is_some()
-            || args.export_model.is_some()
-            || args.api_key.is_some())
+        if (args.export_path.is_some() || args.export_model.is_some() || args.api_key.is_some())
             && action != Some("export")
         {
             return Err(
                 "--path, --model и --api-key работают с `rb-tui config export`".to_string(),
             );
         }
-        let extra_args = args
-            .args
-            .as_ref()
-            .is_some_and(|items| !items.is_empty());
+        let extra_args = args.args.as_ref().is_some_and(|items| !items.is_empty());
         if action == Some("tag") {
             let count = args.args.as_ref().map(Vec::len).unwrap_or(0);
             if count != 2 {

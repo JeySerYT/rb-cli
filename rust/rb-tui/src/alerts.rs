@@ -269,11 +269,7 @@ fn notify_windows_report(title: &str, message: &str) -> NotifyReport {
         return NotifyReport::new(false, "none", "PowerShell не найден");
     };
     if windows_notifications_disabled() {
-        return NotifyReport::new(
-            false,
-            "none",
-            "уведомления Windows выключены в настройках",
-        );
+        return NotifyReport::new(false, "none", "уведомления Windows выключены в настройках");
     }
     let mut extra: HashMap<String, String> = env::vars().collect();
     extra.insert("RB_TUI_NOTIFY_TITLE".to_string(), title.to_string());
@@ -298,11 +294,7 @@ fn notify_windows_report(title: &str, message: &str) -> NotifyReport {
         return NotifyReport::new(true, "toast", "тост показан");
     }
     if let Some((_, tail)) = out.split_once("RB_TUI_TOAST=ERROR") {
-        let detail = tail
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or("ошибка PowerShell");
+        let detail = tail.trim().lines().next().unwrap_or("ошибка PowerShell");
         return NotifyReport::new(false, "none", detail);
     }
     NotifyReport::new(false, "none", "Windows не подтвердил показ тоста")
@@ -585,10 +577,7 @@ fn dead_models(state_path: &Path, metrics: &Metrics) -> Vec<String> {
                 .filter(|h| h.get("status").and_then(Value::as_str) == Some("OK"))
                 .count()
         };
-        if ok_old > 3
-            && ok_recent == 0
-            && notify_allowed(state_path, &format!("dead:{mid}"), 24)
-        {
+        if ok_old > 3 && ok_recent == 0 && notify_allowed(state_path, &format!("dead:{mid}"), 24) {
             dead.push(mid.clone());
         }
     }
@@ -613,24 +602,19 @@ where
 
 /// Сводка по stable-моделям, которые стали dead (один тост).
 pub fn notify_stable_to_dead(paths: &AppPaths, metrics: &Metrics) -> bool {
-    notify_stable_to_dead_with(
-        &paths.alerts_state(),
-        metrics,
-        |title, body, urgency| desktop_notify(title, body, urgency, None),
-    )
+    notify_stable_to_dead_with(&paths.alerts_state(), metrics, |title, body, urgency| {
+        desktop_notify(title, body, urgency, None)
+    })
 }
 
 fn anomaly_key(anomaly: &Value) -> String {
-    let kind = anomaly
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let model = anomaly
-        .get("model")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let kind = anomaly.get("type").and_then(Value::as_str).unwrap_or("");
+    let model = anomaly.get("model").and_then(Value::as_str).unwrap_or("");
     if kind == "fingerprint_change" {
-        let from = anomaly.get("from").and_then(Value::as_str).unwrap_or("None");
+        let from = anomaly
+            .get("from")
+            .and_then(Value::as_str)
+            .unwrap_or("None");
         let to = anomaly.get("to").and_then(Value::as_str).unwrap_or("None");
         format!("fp:{model}:{from}:{to}")
     } else {
@@ -659,14 +643,8 @@ fn anomaly_events(
             continue;
         }
         seen.push(key.clone());
-        let model = anomaly
-            .get("model")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let kind = anomaly
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let model = anomaly.get("model").and_then(Value::as_str).unwrap_or("");
+        let kind = anomaly.get("type").and_then(Value::as_str).unwrap_or("");
         let line = match kind {
             "ttft_spike" => Some((
                 format!(
@@ -747,11 +725,7 @@ where
 }
 
 /// Сводка аномалий одним тостом, без повторов каждый запуск.
-pub fn notify_anomalies(
-    paths: &AppPaths,
-    metrics: Option<&Metrics>,
-    dedup_hours: u32,
-) -> bool {
+pub fn notify_anomalies(paths: &AppPaths, metrics: Option<&Metrics>, dedup_hours: u32) -> bool {
     let loaded;
     let metrics = match metrics {
         Some(metrics) => metrics,
@@ -796,7 +770,10 @@ where
             if !dead.is_empty() {
                 keys.extend(dead.iter().map(|mid| format!("dead:{mid}")));
                 critical = true;
-                lines.extend(dead.iter().map(|mid| format!("✕ {mid}: перестала отвечать")));
+                lines.extend(
+                    dead.iter()
+                        .map(|mid| format!("✕ {mid}: перестала отвечать")),
+                );
             }
             let events = anomaly_events(state_path, metrics, DEDUP_HOURS);
             if !events.is_empty() {
@@ -824,11 +801,7 @@ where
 }
 
 /// Один тост на весь цикл sync: новые, умершие и аномалии сразу.
-pub fn notify_changes(
-    paths: &AppPaths,
-    new_models: &[String],
-    metrics: Option<&Metrics>,
-) -> bool {
+pub fn notify_changes(paths: &AppPaths, new_models: &[String], metrics: Option<&Metrics>) -> bool {
     let loaded;
     let metrics = match metrics {
         Some(metrics) => metrics,
@@ -883,7 +856,15 @@ pub fn send_webhook(url: &str, payload: &Value, retries: u32) -> bool {
         url,
         payload,
         retries,
-        |url, payload| http::post_json(url, &[("Content-Type", "application/json")], payload, Duration::from_secs(10)).map(|_| ()),
+        |url, payload| {
+            http::post_json(
+                url,
+                &[("Content-Type", "application/json")],
+                payload,
+                Duration::from_secs(10),
+            )
+            .map(|_| ())
+        },
         |seconds| thread::sleep(Duration::from_secs_f64(seconds)),
     )
 }
@@ -941,14 +922,8 @@ pub fn build_webhook_payload(metrics: &Metrics, fmt: &str) -> Value {
         format!("✅ stable: {ok_count} · ❌ dead: {dead_count} · health: {hs}/100"),
     ];
     for anomaly in anomalies.iter().take(5) {
-        let model = anomaly
-            .get("model")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let kind = anomaly
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let model = anomaly.get("model").and_then(Value::as_str).unwrap_or("");
+        let kind = anomaly.get("type").and_then(Value::as_str).unwrap_or("");
         match kind {
             "fingerprint_change" => {
                 lines.push(format!("⚠ {model}: сменился fingerprint"));
@@ -1054,8 +1029,18 @@ mod tests {
             calls += 1;
             true
         };
-        assert!(notify_anomalies_with(&path, &data, DEDUP_HOURS, &mut notify));
-        assert!(!notify_anomalies_with(&path, &data, DEDUP_HOURS, &mut notify));
+        assert!(notify_anomalies_with(
+            &path,
+            &data,
+            DEDUP_HOURS,
+            &mut notify
+        ));
+        assert!(!notify_anomalies_with(
+            &path,
+            &data,
+            DEDUP_HOURS,
+            &mut notify
+        ));
         assert_eq!(calls, 1);
     }
 

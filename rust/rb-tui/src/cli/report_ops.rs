@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use chrono::Local;
 
+use super::helpers;
+use super::parser::Args;
 use crate::alerts;
 use crate::app::AppPaths;
 use crate::catalog;
@@ -15,8 +17,6 @@ use crate::render;
 use crate::status;
 use crate::sync;
 use crate::utils::Paint;
-use super::helpers;
-use super::parser::Args;
 
 pub(super) fn run_probe_model(
     paint: &Paint,
@@ -47,7 +47,9 @@ pub(super) fn run_probe_model(
     if !live.iter().any(|model| model == mid) {
         println!(
             "{}",
-            paint.red(&format!("  {mid} нет в каталоге API – проверять бессмысленно"))
+            paint.red(&format!(
+                "  {mid} нет в каталоге API – проверять бессмысленно"
+            ))
         );
         return 0;
     }
@@ -56,10 +58,7 @@ pub(super) fn run_probe_model(
     if status == "THROTTLE" {
         let reason: String = msg.chars().take(80).collect();
         let left = guard::set_cooldown(&paths.probe_state(), None, &reason);
-        println!(
-            "{}",
-            paint.red(&format!("  ⛔ API включил защиту: {msg}"))
-        );
+        println!("{}", paint.red(&format!("  ⛔ API включил защиту: {msg}")));
         println!(
             "{}",
             paint.yellow(&format!(
@@ -133,15 +132,8 @@ pub(super) fn run_sync(
         );
         return 0;
     }
-    let (results, _throttled) = commands::run_probe_cycle(
-        paths,
-        base,
-        &key,
-        live,
-        args.probe_budget,
-        true,
-        true,
-    );
+    let (results, _throttled) =
+        commands::run_probe_cycle(paths, base, &key, live, args.probe_budget, true, true);
     let Some(results) = results else {
         return 0;
     };
@@ -202,8 +194,18 @@ pub(super) fn run_report(
     );
     let key_ok = key.is_some_and(|value| !value.is_empty());
     let text = render::render_report(
-        paint, paths, cfg_models, live, new, gone, key_ok, base, prev_date, appeared,
-        disappeared, Some(meta),
+        paint,
+        paths,
+        cfg_models,
+        live,
+        new,
+        gone,
+        key_ok,
+        base,
+        prev_date,
+        appeared,
+        disappeared,
+        Some(meta),
     );
     helpers::print_block(&text);
     if args.test {
@@ -211,15 +213,8 @@ pub(super) fn run_report(
             Ok(value) => value,
             Err(code) => return code,
         };
-        let (results, _throttled) = commands::run_probe_cycle(
-            paths,
-            base,
-            &key,
-            live,
-            args.probe_budget,
-            false,
-            true,
-        );
+        let (results, _throttled) =
+            commands::run_probe_cycle(paths, base, &key, live, args.probe_budget, false, true);
         if let Some(rows) = results {
             if rows.is_empty() {
                 println!("{}", paint.yellow("  нет результатов для таблицы"));

@@ -21,7 +21,11 @@ pub const OPENCODE_PACKAGE: &str = "@opencode/ai/providers/openai-compatible";
 
 /// ключ -> (подпись, расширение по умолчанию)
 pub const TARGETS: [(&str, &str, &str); 10] = [
-    ("opencode", "OpenCode (opencode.json / opencode.jsonc)", ".json"),
+    (
+        "opencode",
+        "OpenCode (opencode.json / opencode.jsonc)",
+        ".json",
+    ),
     ("claude", "Claude Code (~/.claude/settings.json)", ".json"),
     ("codex", "Codex CLI (~/.codex/config.toml)", ".toml"),
     ("continue", "Continue (~/.continue/config.yaml)", ".yaml"),
@@ -351,7 +355,10 @@ fn render_openai_profile(
 ) -> String {
     let main = pick(models, primary);
     let mut payload = Map::new();
-    payload.insert("apiProvider".to_string(), Value::String("openai".to_string()));
+    payload.insert(
+        "apiProvider".to_string(),
+        Value::String("openai".to_string()),
+    );
     payload.insert(
         "openAiBaseUrl".to_string(),
         Value::String(base_url.to_string()),
@@ -407,7 +414,10 @@ fn render_cursor(
         "Cursor -> Settings -> Models -> OpenAI API:".to_string(),
         format!("  Override OpenAI Base URL: {base_url}"),
         format!("  OpenAI API Key: {api_key}"),
-        format!("  Model: {}", main.map(|model| model.id.as_str()).unwrap_or("")),
+        format!(
+            "  Model: {}",
+            main.map(|model| model.id.as_str()).unwrap_or("")
+        ),
         format!("  Add custom models: {ids}"),
         String::new(),
     ]
@@ -474,10 +484,7 @@ fn render_openai(
         info.insert("name".to_string(), Value::String(model.name.clone()));
         info.insert(
             "contextWindow".to_string(),
-            model
-                .context_window
-                .map(Value::from)
-                .unwrap_or(Value::Null),
+            model.context_window.map(Value::from).unwrap_or(Value::Null),
         );
         info.insert(
             "maxTokens".to_string(),
@@ -600,10 +607,7 @@ pub fn write_output(text: &str, path: Option<&Path>) -> Result<String, String> {
 }
 
 /// Записать несколько фрагментов: либо в каталог, либо в один файл.
-pub fn write_many(
-    rendered: &[(String, String)],
-    path: Option<&Path>,
-) -> Result<String, String> {
+pub fn write_many(rendered: &[(String, String)], path: Option<&Path>) -> Result<String, String> {
     let Some(path) = path else {
         let chunks: Vec<String> = rendered
             .iter()
@@ -624,10 +628,7 @@ pub fn write_many(
     fs::create_dir_all(&resolved).map_err(|error| error.to_string())?;
     let mut written = Vec::new();
     for (target, text) in rendered {
-        let destination = resolved.join(format!(
-            "reformboss.{target}{}",
-            extension(target)
-        ));
+        let destination = resolved.join(format!("reformboss.{target}{}", extension(target)));
         atomic_write(&destination, text).map_err(|error| error.to_string())?;
         written.push(destination.display().to_string());
     }
@@ -725,9 +726,7 @@ mod tests {
             json!({"id": "dup", "name": "first"}),
             json!({"id": "dup", "name": "second"}),
         ];
-        let payload = parse(
-            &render_json("opencode", &details, BASE, None, None).unwrap(),
-        );
+        let payload = parse(&render_json("opencode", &details, BASE, None, None).unwrap());
         let models = payload["providers"]["reformboss"]["models"]
             .as_object()
             .unwrap();
@@ -753,10 +752,11 @@ mod tests {
 
     #[test]
     fn explicit_key_is_embedded() {
-        let payload = parse(
-            &render("opencode", &details(), BASE, Some("key"), None).unwrap(),
+        let payload = parse(&render("opencode", &details(), BASE, Some("key"), None).unwrap());
+        assert_eq!(
+            payload["providers"]["reformboss"]["settings"]["apiKey"],
+            "key"
         );
-        assert_eq!(payload["providers"]["reformboss"]["settings"]["apiKey"], "key");
     }
 
     #[test]
@@ -789,14 +789,7 @@ mod tests {
 
     #[test]
     fn codex_toml_has_provider_and_profiles() {
-        let text = render(
-            "codex",
-            &details(),
-            BASE,
-            None,
-            Some("deepseek-v4.1-flash"),
-        )
-        .unwrap();
+        let text = render("codex", &details(), BASE, None, Some("deepseek-v4.1-flash")).unwrap();
         assert!(text.contains("model = \"deepseek-v4.1-flash\""));
         assert!(text.contains("[model_providers.reformboss]"));
         assert!(text.contains(&format!("base_url = \"{BASE}\"")));
@@ -843,9 +836,7 @@ mod tests {
 
     #[test]
     fn cline_profile_fields() {
-        let payload = parse(
-            &render("cline", &details(), BASE, Some("key"), None).unwrap(),
-        );
+        let payload = parse(&render("cline", &details(), BASE, Some("key"), None).unwrap());
         assert_eq!(payload["apiProvider"], "openai");
         assert_eq!(payload["openAiBaseUrl"], BASE);
         assert_eq!(payload["openAiApiKey"], "key");

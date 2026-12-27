@@ -29,9 +29,7 @@ pub fn load(paint: &Paint, paths: &AppPaths) -> Option<ConfigData> {
         }
         println!(
             "{}",
-            paint.dim(
-                "  укажи путь вручную: rb-tui --config <файл> или переменной RB_TUI_CONFIG"
-            )
+            paint.dim("  укажи путь вручную: rb-tui --config <файл> или переменной RB_TUI_CONFIG")
         );
         helpers::fail(paint, "  без конфига OpenCode работать не с чем");
         return None;
@@ -140,7 +138,12 @@ pub fn dispatch(
     }
 
     if args.export_html.is_some() {
-        return Some(run_export(paint, paths, args.export_html.as_deref(), "html"));
+        return Some(run_export(
+            paint,
+            paths,
+            args.export_html.as_deref(),
+            "html",
+        ));
     }
 
     if args.export_csv.is_some() {
@@ -181,12 +184,7 @@ pub fn dispatch(
 
     if let Some(tag) = &args.filter {
         let data = metrics::load_metrics(&paths.metrics_history());
-        match catalog::fetch(
-            &args.source,
-            Some(base),
-            key,
-            helpers::ide_cache(args),
-        ) {
+        match catalog::fetch(&args.source, Some(base), key, helpers::ide_cache(args)) {
             Ok(found) => {
                 let tags = utils::load_tags(&paths.cache);
                 helpers::print_block(&render::render_filtered(

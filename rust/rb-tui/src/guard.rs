@@ -371,9 +371,7 @@ pub fn can_reserve(path: &Path, count: i64) -> (bool, String) {
     if remaining < count {
         return (
             false,
-            format!(
-                "суточный лимит проб: осталось {remaining}, нужно {count}. Продолжу завтра."
-            ),
+            format!("суточный лимит проб: осталось {remaining}, нужно {count}. Продолжу завтра."),
         );
     }
     (true, String::new())
@@ -389,9 +387,7 @@ pub fn can_reserve_with(path: &Path, count: i64, budget: i64) -> (bool, String) 
     if remaining < count {
         return (
             false,
-            format!(
-                "суточный лимит проб: осталось {remaining}, нужно {count}. Продолжу завтра."
-            ),
+            format!("суточный лимит проб: осталось {remaining}, нужно {count}. Продолжу завтра."),
         );
     }
     (true, String::new())
@@ -480,10 +476,7 @@ mod tests {
         mark_probed(&path, &models(&["a", "b"]), None);
         assert_eq!(daily_used(&path, None), 2);
         assert_eq!(daily_remaining_with(&path, None, 2), 0);
-        assert_eq!(
-            can_reserve_with(&path, 1, 2).0,
-            false
-        );
+        assert_eq!(can_reserve_with(&path, 1, 2).0, false);
         let fresh = tmp.path().join("fresh.json");
         mark_probed(&fresh, &models(&["a", "b"]), None);
         assert_eq!(daily_used(&fresh, None), 2);

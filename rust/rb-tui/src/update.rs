@@ -96,7 +96,11 @@ pub fn asset_name(system: Option<&str>, machine: Option<&str>) -> Result<String,
     } else {
         arch
     };
-    let extension = if os_name == "windows" { "zip" } else { "tar.gz" };
+    let extension = if os_name == "windows" {
+        "zip"
+    } else {
+        "tar.gz"
+    };
     Ok(format!("rb-tui-{os_name}-{arch}.{extension}"))
 }
 
@@ -130,9 +134,9 @@ fn parse_version(value: &str) -> Result<Semver, UpdateError> {
         UpdateError::new(format!("непонятная версия: {shown}"))
     })?;
     let number = |index: usize| -> Result<u64, UpdateError> {
-        captures[index].parse::<u64>().map_err(|_| {
-            UpdateError::new(format!("непонятная версия: {}", &captures[index]))
-        })
+        captures[index]
+            .parse::<u64>()
+            .map_err(|_| UpdateError::new(format!("непонятная версия: {}", &captures[index])))
     };
     let prerelease = captures
         .get(4)
@@ -185,8 +189,10 @@ pub fn is_newer(latest: &str, current: &str) -> Result<bool, UpdateError> {
         (true, true) => Ok(false),
         (true, false) => Ok(true),
         (false, true) => Ok(false),
-        (false, false) => Ok(compare_prerelease(&left.prerelease, &right.prerelease)
-            == std::cmp::Ordering::Greater),
+        (false, false) => {
+            Ok(compare_prerelease(&left.prerelease, &right.prerelease)
+                == std::cmp::Ordering::Greater)
+        }
     }
 }
 
@@ -216,10 +222,7 @@ fn https_only(url: &str) -> Result<(), UpdateError> {
 /// Последний релиз: версия, адрес архива и адрес контрольной суммы.
 pub fn fetch_latest(timeout: Duration) -> Result<Release, UpdateError> {
     let headers = [("Accept", GITHUB_ACCEPT)];
-    let latest_url = format!(
-        "https://api.github.com/repos/{}/releases/latest",
-        repo()
-    );
+    let latest_url = format!("https://api.github.com/repos/{}/releases/latest", repo());
     let data: Value = match http::get_json(&latest_url, &headers, timeout) {
         Ok(value) => value,
         Err(error) if error.is_status(404) => {
@@ -228,9 +231,10 @@ pub fn fetch_latest(timeout: Duration) -> Result<Release, UpdateError> {
                 "https://api.github.com/repos/{}/releases?per_page=1",
                 repo()
             );
-            let releases: Value = http::get_json(&list_url, &headers, timeout).map_err(|error| {
-                UpdateError::new(format!("не удалось получить список релизов: {error}"))
-            })?;
+            let releases: Value =
+                http::get_json(&list_url, &headers, timeout).map_err(|error| {
+                    UpdateError::new(format!("не удалось получить список релизов: {error}"))
+                })?;
             match releases.as_array().and_then(|items| items.first()).cloned() {
                 Some(value) => value,
                 None => {
@@ -434,9 +438,10 @@ pub fn download(url: &str, dest: &Path) -> Result<u64, UpdateError> {
         .timeout(Duration::from_secs(TIMEOUT_SECS))
         .user_agent(http::USER_AGENT)
         .build();
-    let response = agent.get(url).call().map_err(|error| {
-        UpdateError::new(format!("не удалось скачать {url}: {error}"))
-    })?;
+    let response = agent
+        .get(url)
+        .call()
+        .map_err(|error| UpdateError::new(format!("не удалось скачать {url}: {error}")))?;
     let mut reader = response.into_reader();
     let mut file = fs::File::create(dest)
         .map_err(|error| UpdateError::new(format!("не удалось скачать {url}: {error}")))?;
@@ -460,23 +465,25 @@ fn is_hex64(text: &str) -> bool {
 }
 
 /// Проверить архив по содержимому `.sha256` из релиза.
-pub fn verify_sha256(
-    archive: &Path,
-    checksum_text: &str,
-    asset: &str,
-) -> Result<(), UpdateError> {
+pub fn verify_sha256(archive: &Path, checksum_text: &str, asset: &str) -> Result<(), UpdateError> {
     let first = checksum_text.split_whitespace().next().unwrap_or("");
     if !is_hex64(first) {
         return Err(UpdateError::new("файл контрольной суммы повреждён"));
     }
     let mut file = fs::File::open(archive).map_err(|error| {
-        UpdateError::new(format!("не удалось прочитать {}: {error}", archive.display()))
+        UpdateError::new(format!(
+            "не удалось прочитать {}: {error}",
+            archive.display()
+        ))
     })?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 1024 * 1024];
     loop {
         let read = file.read(&mut buffer).map_err(|error| {
-            UpdateError::new(format!("не удалось прочитать {}: {error}", archive.display()))
+            UpdateError::new(format!(
+                "не удалось прочитать {}: {error}",
+                archive.display()
+            ))
         })?;
         if read == 0 {
             break;
@@ -616,9 +623,7 @@ fn check_binary(path: &Path) -> Result<(), UpdateError> {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|error| {
-            UpdateError::new(format!("новый бинарник не запускается: {error}"))
-        })?;
+        .map_err(|error| UpdateError::new(format!("новый бинарник не запускается: {error}")))?;
     let started = Instant::now();
     loop {
         match child.try_wait() {
@@ -635,7 +640,10 @@ fn check_binary(path: &Path) -> Result<(), UpdateError> {
                 } else {
                     stderr
                 };
-                let code = status.code().map(|value| value.to_string()).unwrap_or_else(|| "?".to_string());
+                let code = status
+                    .code()
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "?".to_string());
                 return Err(UpdateError::new(format!(
                     "новый бинарник завершился с кодом {code}: {}",
                     text.chars().take(200).collect::<String>()
@@ -645,9 +653,7 @@ fn check_binary(path: &Path) -> Result<(), UpdateError> {
                 if started.elapsed() > Duration::from_secs(20) {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(UpdateError::new(
-                        "новый бинарник не ответил за 20 секунд",
-                    ));
+                    return Err(UpdateError::new("новый бинарник не ответил за 20 секунд"));
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -685,9 +691,8 @@ fn schedule_windows_replace(staged: &Path, target: &Path) -> Result<(), UpdateEr
         ":done",
         "del \"%~f0\" >nul 2>&1",
     ];
-    fs::write(&script, lines.join("\r\n")).map_err(|error| {
-        UpdateError::new(format!("не удалось запустить замену файла: {error}"))
-    })?;
+    fs::write(&script, lines.join("\r\n"))
+        .map_err(|error| UpdateError::new(format!("не удалось запустить замену файла: {error}")))?;
     let result = std::process::Command::new("cmd")
         .arg("/c")
         .arg(&script)
@@ -869,7 +874,9 @@ mod tests {
         let os_error = asset_name(Some("plan9"), Some("x86_64")).unwrap_err();
         assert!(os_error.to_string().contains("неподдерживаемая ОС"));
         let arch_error = asset_name(Some("linux"), Some("mips")).unwrap_err();
-        assert!(arch_error.to_string().contains("неподдерживаемая архитектура"));
+        assert!(arch_error
+            .to_string()
+            .contains("неподдерживаемая архитектура"));
     }
 
     #[test]
@@ -900,7 +907,10 @@ mod tests {
             );
         }
         assert_eq!(parse_version("v1.2.3").unwrap().major, 1);
-        assert_eq!(parse_version(" v1.2.3-beta.1 ").unwrap().prerelease.len(), 2);
+        assert_eq!(
+            parse_version(" v1.2.3-beta.1 ").unwrap().prerelease.len(),
+            2
+        );
     }
 
     #[test]
@@ -980,7 +990,11 @@ mod tests {
             "latest": "9.9.9",
             "newer": true,
         });
-        fs::write(paths.update_check(), serde_json::to_string(&payload).unwrap()).unwrap();
+        fs::write(
+            paths.update_check(),
+            serde_json::to_string(&payload).unwrap(),
+        )
+        .unwrap();
         assert_eq!(
             check_cached_with(&paths, Some(3600), Duration::from_millis(10), false),
             Some("9.9.9".to_string())

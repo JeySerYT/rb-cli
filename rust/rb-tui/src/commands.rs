@@ -135,11 +135,7 @@ where
             )));
         }
         let limit = guard::daily_budget().to_string();
-        debug::warn(
-            "probe",
-            "суточный лимит исчерпан",
-            &[("limit", &limit)],
-        );
+        debug::warn("probe", "суточный лимит исчерпан", &[("limit", &limit)]);
         return (Some(Vec::new()), false);
     }
     budget = guard::clamp_budget(&state_path, budget);
@@ -384,10 +380,7 @@ fn hide_weak_models_inner(
 
     println!(
         "{}",
-        p.bold(&format!(
-            "  СПРЯТАТЬ ИЗ КОНФИГА ({scope}): {}",
-            weak.len()
-        ))
+        p.bold(&format!("  СПРЯТАТЬ ИЗ КОНФИГА ({scope}): {}", weak.len()))
     );
     for (mid, status) in &weak {
         let badge = format!("{status:<9}");
@@ -470,10 +463,7 @@ pub fn handle_throttle(paths: &AppPaths, error: &ProbeThrottled) {
     );
     println!(
         "{}",
-        p.yellow(&format!(
-            "  пробы на паузе {}.",
-            guard::human_left(left)
-        ))
+        p.yellow(&format!("  пробы на паузе {}.", guard::human_left(left)))
     );
 }
 
@@ -485,11 +475,7 @@ pub fn notify_update_available(paths: &AppPaths, frozen: bool) {
     if !frozen {
         return;
     }
-    let latest = update::check_cached(
-        paths,
-        None,
-        Duration::from_secs(update::CHECK_TIMEOUT_SECS),
-    );
+    let latest = update::check_cached(paths, None, Duration::from_secs(update::CHECK_TIMEOUT_SECS));
     if let Some(latest) = latest {
         let p = paint();
         println!(
@@ -533,7 +519,10 @@ pub fn cmd_fuzzy(query: &str, data: &Metrics) {
     }
 
     println!("{}", p.bold(&format!("  РЕЗУЛЬТАТЫ ПО ЗАПРОСУ: {query}")));
-    println!("  {:<34} {:<9} {:<8} {:<8}", "Модель", "Статус", "TTFT", "Success");
+    println!(
+        "  {:<34} {:<9} {:<8} {:<8}",
+        "Модель", "Статус", "TTFT", "Success"
+    );
     results.sort_by(|left, right| {
         left.2
             .unwrap_or(999.0)
@@ -956,15 +945,8 @@ mod tests {
     fn hide_comments_out_weak_models_with_one_backup() {
         let (_tmp, paths) = setup_with(CONFIG);
         let data = sample_metrics();
-        let (ok, hidden) = hide_weak_models(
-            &paths,
-            &model_list(),
-            Some(&data),
-            true,
-            true,
-            false,
-            None,
-        );
+        let (ok, hidden) =
+            hide_weak_models(&paths, &model_list(), Some(&data), true, true, false, None);
         assert!(ok);
         assert_eq!(hidden, 2);
         assert_eq!(backups(&paths).len(), 1);
@@ -975,25 +957,15 @@ mod tests {
         assert!(raw.contains("\"wrong-model\""));
         assert!(raw.contains("// живой"));
         let models = config::load_config(&paths.config).unwrap().models;
-        assert_eq!(
-            models,
-            vec!["alpha".to_string(), "delta".to_string()]
-        );
+        assert_eq!(models, vec!["alpha".to_string(), "delta".to_string()]);
     }
 
     #[test]
     fn hide_dead_only_keeps_unstable() {
         let (_tmp, paths) = setup_with(CONFIG);
         let data = sample_metrics();
-        let (ok, hidden) = hide_weak_models(
-            &paths,
-            &model_list(),
-            Some(&data),
-            false,
-            true,
-            false,
-            None,
-        );
+        let (ok, hidden) =
+            hide_weak_models(&paths, &model_list(), Some(&data), false, true, false, None);
         assert!(ok);
         assert_eq!(hidden, 1);
         let models = config::load_config(&paths.config).unwrap().models;
@@ -1013,15 +985,8 @@ mod tests {
         let (_tmp, paths) = setup_with(CONFIG);
         let before = read_config(&paths);
         let data = sample_metrics();
-        let (ok, hidden) = hide_weak_models(
-            &paths,
-            &model_list(),
-            Some(&data),
-            true,
-            false,
-            true,
-            None,
-        );
+        let (ok, hidden) =
+            hide_weak_models(&paths, &model_list(), Some(&data), true, false, true, None);
         assert!(ok);
         assert_eq!(hidden, 0);
         assert_eq!(read_config(&paths), before);
@@ -1038,8 +1003,15 @@ mod tests {
             asked.borrow_mut().push(prompt.to_string());
             Some("n".to_string())
         };
-        let (ok, hidden) =
-            hide_weak_models(&paths, &model_list(), Some(&data), true, false, false, Some(&ask));
+        let (ok, hidden) = hide_weak_models(
+            &paths,
+            &model_list(),
+            Some(&data),
+            true,
+            false,
+            false,
+            Some(&ask),
+        );
         assert!(ok);
         assert_eq!(hidden, 0);
         assert_eq!(read_config(&paths), before);
@@ -1073,7 +1045,10 @@ mod tests {
         assert!(ok);
         assert_eq!(hidden, 0);
         assert_eq!(
-            config::load_config(&paths_none.config).unwrap().models.len(),
+            config::load_config(&paths_none.config)
+                .unwrap()
+                .models
+                .len(),
             4
         );
     }
@@ -1128,15 +1103,7 @@ mod tests {
         assert!(ok);
         assert_eq!(hidden, 2);
         let current = config::load_config(&paths.config).unwrap().models;
-        let (ok, hidden) = hide_weak_models(
-            &paths,
-            &current,
-            Some(&data),
-            true,
-            true,
-            false,
-            None,
-        );
+        let (ok, hidden) = hide_weak_models(&paths, &current, Some(&data), true, true, false, None);
         assert!(ok);
         assert_eq!(hidden, 0);
         assert_eq!(backups(&paths).len(), 1);
@@ -1148,15 +1115,8 @@ mod tests {
         let before = read_config(&paths);
         let data = sample_metrics();
         let cfg_models = vec!["beta".to_string()];
-        let (ok, hidden) = hide_weak_models(
-            &paths,
-            &cfg_models,
-            Some(&data),
-            true,
-            true,
-            false,
-            None,
-        );
+        let (ok, hidden) =
+            hide_weak_models(&paths, &cfg_models, Some(&data), true, true, false, None);
         assert!(!ok);
         assert_eq!(hidden, 0);
         assert_eq!(read_config(&paths), before);

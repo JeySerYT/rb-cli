@@ -26,8 +26,23 @@ const LEGACY_COMMANDS: [(&str, &[&str]); 7] = [
 ];
 
 const COMMANDS: [&str; 17] = [
-    "sync", "report", "models", "config", "test", "probe", "bench", "stats", "serve", "agent",
-    "setup", "doctor", "update", "uninstall", "debug", "diag", "version",
+    "sync",
+    "report",
+    "models",
+    "config",
+    "test",
+    "probe",
+    "bench",
+    "stats",
+    "serve",
+    "agent",
+    "setup",
+    "doctor",
+    "update",
+    "uninstall",
+    "debug",
+    "diag",
+    "version",
 ];
 
 const SORT_CHOICES: [&str; 4] = ["ttft", "tps", "rate", "combined"];
@@ -74,8 +89,7 @@ pub fn expand_subcommands(argv: &[String]) -> Vec<String> {
     let head = argv[0].to_lowercase();
     for (verb, replacement) in LEGACY_COMMANDS {
         if head == verb {
-            let mut out: Vec<String> =
-                replacement.iter().map(|item| (*item).to_string()).collect();
+            let mut out: Vec<String> = replacement.iter().map(|item| (*item).to_string()).collect();
             out.extend(argv[1..].iter().cloned());
             return out;
         }
@@ -84,10 +98,7 @@ pub fn expand_subcommands(argv: &[String]) -> Vec<String> {
 }
 
 fn agent_choices() -> Vec<String> {
-    let mut choices: Vec<String> = agents::targets()
-        .into_iter()
-        .map(str::to_string)
-        .collect();
+    let mut choices: Vec<String> = agents::targets().into_iter().map(str::to_string).collect();
     choices.push("all".to_string());
     choices
 }
@@ -187,8 +198,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             i += 1;
             continue;
         }
-        let looks_like_option =
-            !end_opts && token.starts_with('-') && token != "-" && token != "";
+        let looks_like_option = !end_opts && token.starts_with('-') && token != "-" && token != "";
         if looks_like_option {
             if token == "-h" || token == "--help" {
                 args.help = true;
@@ -212,15 +222,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             let inline = inline.as_deref();
             let cmd = command.as_deref();
             let missing = command.is_none();
-            apply_option(
-                &mut args,
-                cmd,
-                &name,
-                inline,
-                &argv,
-                &mut i,
-                missing,
-            )?;
+            apply_option(&mut args, cmd, &name, inline, &argv, &mut i, missing)?;
             i += 1;
             continue;
         }

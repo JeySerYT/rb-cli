@@ -115,11 +115,7 @@ fn run_models(paint: &Paint, paths: &AppPaths, args: &Args) -> i32 {
         ))
     );
     println!();
-    let limit = args
-        .limit
-        .filter(|value| *value > 0)
-        .unwrap_or(20)
-        .max(1) as usize;
+    let limit = args.limit.filter(|value| *value > 0).unwrap_or(20).max(1) as usize;
     for line in picker::explain(&live, live_report.as_ref(), limit, show_all) {
         println!("  {line}");
     }
@@ -137,10 +133,7 @@ fn run_models(paint: &Paint, paths: &AppPaths, args: &Args) -> i32 {
         println!("  {}  model: reformboss/{primary}", paint.green("выбор"));
     }
     if let Some(small) = small {
-        println!(
-            "  {}  small_model: reformboss/{small}",
-            paint.dim("малая")
-        );
+        println!("  {}  small_model: reformboss/{small}", paint.dim("малая"));
     }
     if report.as_ref().map(|item| !item.ok).unwrap_or(true) {
         println!(
@@ -174,8 +167,8 @@ fn run_export(paint: &Paint, paths: &AppPaths, args: &Args) -> i32 {
             "count": live.len(),
             "models": catalog.details.iter().map(|detail| detail.to_json()).collect::<Vec<_>>(),
         });
-        let text = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
-            + "\n";
+        let text =
+            serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string()) + "\n";
         if target_path.is_empty() {
             print!("{text}");
         } else {
@@ -228,10 +221,7 @@ fn run_export(paint: &Paint, paths: &AppPaths, args: &Args) -> i32 {
 }
 
 fn run_serve_control(paint: &Paint, paths: &AppPaths, args: &Args) -> i32 {
-    let host = args
-        .serve_host
-        .as_deref()
-        .filter(|value| !value.is_empty());
+    let host = args.serve_host.as_deref().filter(|value| !value.is_empty());
     let port = helpers::port_option(args.serve_port);
     if args.serve_action.as_deref() == Some("stop") {
         let (ok, message) = dashboard::stop_serve(paths, host, port);
@@ -270,4 +260,3 @@ fn run_serve_control(paint: &Paint, paths: &AppPaths, args: &Args) -> i32 {
     }
     0
 }
-

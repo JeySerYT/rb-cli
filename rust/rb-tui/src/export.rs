@@ -126,11 +126,24 @@ pub fn csv_safe_mid(mid: &str) -> String {
 pub fn export_csv(metrics: &Metrics, path: Option<&Path>) -> Result<String, String> {
     let mut out = String::new();
     let header = [
-        "model", "status", "success_rate", "avg_ttft", "avg_tts", "avg_tps", "min_ttft",
-        "max_ttft", "total_checks", "ok", "err", "no",
+        "model",
+        "status",
+        "success_rate",
+        "avg_ttft",
+        "avg_tts",
+        "avg_tps",
+        "min_ttft",
+        "max_ttft",
+        "total_checks",
+        "ok",
+        "err",
+        "no",
     ];
     out.push_str(&csv_row(
-        &header.iter().map(|item| (*item).to_string()).collect::<Vec<_>>(),
+        &header
+            .iter()
+            .map(|item| (*item).to_string())
+            .collect::<Vec<_>>(),
     ));
     for mid in metrics.keys() {
         let Some(stats) = full_stats(metrics, mid) else {
@@ -393,7 +406,9 @@ mod tests {
             export_html(&sample(), Some(&path)).unwrap(),
             path.display().to_string()
         );
-        assert!(fs::read_to_string(&path).unwrap().contains("ReformBoss Dashboard"));
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("ReformBoss Dashboard"));
     }
 
     #[test]

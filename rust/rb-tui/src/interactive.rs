@@ -322,9 +322,9 @@ pub trait Host {
     fn numbered_pick(&mut self, items: &[String], header: &str, prompt: &str) -> Vec<String> {
         let paint = Paint::new(console::color_enabled());
         if !self.is_interactive() {
-            self.say(&paint.yellow(
-                "  fzf не установлен, а ввод не интерактивный – выбор пропущен",
-            ));
+            self.say(
+                &paint.yellow("  fzf не установлен, а ввод не интерактивный – выбор пропущен"),
+            );
             self.say(&paint.dim("  установи fzf или запусти в терминале"));
             return Vec::new();
         }
@@ -332,9 +332,9 @@ pub trait Host {
         for (index, item) in items.iter().enumerate() {
             lines.push(format!("  {:>3}. {item}", index + 1));
         }
-        lines.push(paint.dim(
-            "  номера через запятую (1,3,5), диапазон 2-4, all – всё, пусто – отмена",
-        ));
+        lines.push(
+            paint.dim("  номера через запятую (1,3,5), диапазон 2-4, all – всё, пусто – отмена"),
+        );
         for line in lines {
             self.say(&line);
         }
@@ -634,7 +634,11 @@ pub fn run<H: Host>(
                     if act == "c" || act == "d" {
                         let count = picked.len();
                         let edits = Edits {
-                            comment_out: if act == "c" { picked.clone() } else { Vec::new() },
+                            comment_out: if act == "c" {
+                                picked.clone()
+                            } else {
+                                Vec::new()
+                            },
                             deletes: if act == "d" { picked } else { Vec::new() },
                             note_date: host.current_date(),
                             ..Edits::default()
@@ -679,10 +683,9 @@ pub fn run<H: Host>(
                 }
             }
 
-            "4"
-                if state.last_results.is_some()
-                    || !state.new.is_empty()
-                    || !state.gone.is_empty() =>
+            "4" if state.last_results.is_some()
+                || !state.new.is_empty()
+                || !state.gone.is_empty() =>
             {
                 let mut lines: Vec<String> = Vec::new();
                 let rows = state.last_results.as_ref();
@@ -696,11 +699,7 @@ pub fn run<H: Host>(
                     lines.push(format!("ERR ({}): {}", errs.len(), errs.join(", ")));
                 }
                 if !nos.is_empty() {
-                    lines.push(format!(
-                        "без ответа ({}): {}",
-                        nos.len(),
-                        nos.join(", ")
-                    ));
+                    lines.push(format!("без ответа ({}): {}", nos.len(), nos.join(", ")));
                 }
                 if !state.new.is_empty() {
                     lines.push(format!("появились в каталоге: {}", state.new.join(", ")));
@@ -791,13 +790,8 @@ pub fn run<H: Host>(
                     let tag_opt = if tag.is_empty() { None } else { Some(tag) };
                     let metrics_data = host.load_metrics(paths);
                     let tags = host.load_tags(paths);
-                    let text = render::render_filtered(
-                        paint,
-                        &state.live,
-                        tag_opt,
-                        &metrics_data,
-                        &tags,
-                    );
+                    let text =
+                        render::render_filtered(paint, &state.live, tag_opt, &metrics_data, &tags);
                     host.write_frame(&text);
                 }
             }
@@ -841,8 +835,7 @@ pub fn run<H: Host>(
                 if lines.is_empty() {
                     host.say(&paint.dim("  журнал пока пуст"));
                 } else {
-                    let text: Vec<String> =
-                        lines.iter().map(|line| format!("  {line}")).collect();
+                    let text: Vec<String> = lines.iter().map(|line| format!("  {line}")).collect();
                     host.say(&text.join("\n"));
                 }
             }
@@ -1010,11 +1003,8 @@ mod tests {
         }
 
         fn pick_multi(&mut self, items: &[String], header: &str, prompt: &str) -> Vec<String> {
-            self.pick_calls.push((
-                items.to_vec(),
-                header.to_string(),
-                prompt.to_string(),
-            ));
+            self.pick_calls
+                .push((items.to_vec(), header.to_string(), prompt.to_string()));
             self.pick_reply.clone()
         }
 
@@ -1051,7 +1041,12 @@ mod tests {
             }
         }
 
-        fn load_history(&mut self, _paths: &AppPaths, _model_id: &str, _limit: usize) -> Vec<Value> {
+        fn load_history(
+            &mut self,
+            _paths: &AppPaths,
+            _model_id: &str,
+            _limit: usize,
+        ) -> Vec<Value> {
             self.history.clone()
         }
 
@@ -1270,13 +1265,7 @@ mod tests {
                 source_meta: None,
             })
         };
-        run(
-            &mut host,
-            &paths,
-            &plain(),
-            base_args(),
-            Some(&mut refresh),
-        );
+        run(&mut host, &paths, &plain(), base_args(), Some(&mut refresh));
         assert_eq!(called, 1);
         assert!(host
             .output()
@@ -1293,13 +1282,7 @@ mod tests {
 
         let mut host = FakeHost::new(&["o", "q"]);
         let mut refresh = || Err("boom".to_string());
-        run(
-            &mut host,
-            &paths,
-            &plain(),
-            base_args(),
-            Some(&mut refresh),
-        );
+        run(&mut host, &paths, &plain(), base_args(), Some(&mut refresh));
         assert!(host.output().contains("каталог недоступен: boom"));
     }
 
@@ -1412,9 +1395,7 @@ mod tests {
             host.tags_set,
             vec![("model-x".to_string(), "fast".to_string())]
         );
-        assert!(host
-            .output()
-            .contains("тег 'fast' установлен для model-x"));
+        assert!(host.output().contains("тег 'fast' установлен для model-x"));
     }
 
     #[test]
@@ -1450,7 +1431,10 @@ mod tests {
         assert!(output.contains("  уведомление показано: тост показан"));
         assert!(output.contains(&format!("доступна v2.0.0 (у тебя v{VERSION})")));
         assert!(host.frames.iter().any(|frame| frame.contains("СТАТИСТИКА")));
-        assert!(host.frames.iter().any(|frame| frame.contains("АНОМАЛИИ") || frame.contains("аномалий")));
+        assert!(host
+            .frames
+            .iter()
+            .any(|frame| frame.contains("АНОМАЛИИ") || frame.contains("аномалий")));
     }
 
     #[test]
@@ -1466,10 +1450,7 @@ mod tests {
   }
 }"#;
         fs::write(&paths.config, raw).unwrap();
-        let (ok, message) = config::append_log(
-            &paths,
-            &["появились в каталоге: beta".to_string()],
-        );
+        let (ok, message) = config::append_log(&paths, &["появились в каталоге: beta".to_string()]);
         assert!(ok, "{message}");
         let updated = fs::read_to_string(&paths.config).unwrap();
         assert!(updated.contains("// появились в каталоге: beta"));
@@ -1485,6 +1466,9 @@ mod tests {
         assert!(diff.contains("--- backup/"), "{diff}");
         assert!(diff.contains("+++ current/opencode.json"), "{diff}");
         assert!(diff.contains("@@ -"), "{diff}");
-        assert!(diff.contains("+        \"beta\": { \"name\": \"Beta\" }"), "{diff}");
+        assert!(
+            diff.contains("+        \"beta\": { \"name\": \"Beta\" }"),
+            "{diff}"
+        );
     }
 }

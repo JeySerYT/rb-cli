@@ -41,16 +41,7 @@ pub const DEEPSEEK_BONUS: f64 = 22.0;
 /// Класс модели внутри семейства: pro/opus/max - умнее, flash - быстрее.
 pub const CLASS_SMART: [&str; 7] = ["pro", "opus", "max", "ultra", "397b", "70b", "235b"];
 pub const CLASS_NORMAL: [&str; 10] = [
-    "sonnet",
-    "sol",
-    "astra",
-    "luna",
-    "terra",
-    "prime",
-    "carbon",
-    "hydrogen",
-    "argon",
-    "ember",
+    "sonnet", "sol", "astra", "luna", "terra", "prime", "carbon", "hydrogen", "argon", "ember",
 ];
 pub const CLASS_FAST: [&str; 13] = [
     "flash",
@@ -151,9 +142,7 @@ impl Report {
                         uptime_1h: info.uptime_1h,
                         uptime_24h: info.uptime_24h,
                         tps: info.tps,
-                        latency_ms: info
-                            .latency_ms
-                            .and_then(|value| u64::try_from(value).ok()),
+                        latency_ms: info.latency_ms.and_then(|value| u64::try_from(value).ok()),
                         probe_forbidden: info.probe_forbidden,
                         requests_7d: info.requests_7d,
                         tokens_7d: None,
@@ -386,10 +375,7 @@ fn small_candidate(mid: &str, report: Option<&Report>) -> Candidate {
         score -= 20.0;
     }
     score += base.quality * 0.2;
-    Candidate {
-        score,
-        ..base
-    }
+    Candidate { score, ..base }
 }
 
 fn pinned(name: &str) -> Option<String> {
@@ -602,11 +588,7 @@ mod tests {
 
     #[test]
     fn down_and_forbidden_are_never_chosen() {
-        let models = strings(&[
-            "deepseek-v4-pro",
-            "deepseek-v4.1-flash",
-            "claude-opus-5-5",
-        ]);
+        let models = strings(&["deepseek-v4-pro", "deepseek-v4.1-flash", "claude-opus-5-5"]);
         let report = make_report(&[
             (
                 "deepseek-v4-pro",
@@ -669,10 +651,7 @@ mod tests {
             uptime: Some(0.0),
             ..ModelInfo::default()
         };
-        let report = make_report(&[
-            ("deepseek-v4.1-flash", down.clone()),
-            ("qwen-max", down),
-        ]);
+        let report = make_report(&[("deepseek-v4.1-flash", down.clone()), ("qwen-max", down)]);
         assert_eq!(
             choose_with_pins(&models, Some(&report), None, None),
             (None, None)
@@ -684,10 +663,7 @@ mod tests {
         let _guard = ENV_LOCK.lock().unwrap();
         let models = strings(&["deepseek-v4.1-flash-1017", "kimi-k3"]);
         let report = make_report(&[
-            (
-                "deepseek-v4.1-flash-1017",
-                up(Some(96.6), Some(26.3), None),
-            ),
+            ("deepseek-v4.1-flash-1017", up(Some(96.6), Some(26.3), None)),
             ("kimi-k3", up(Some(80.8), Some(22.6), None)),
         ]);
         std::env::set_var("REFORMBOSS_MODEL", "reformboss/kimi-k3");
@@ -758,8 +734,7 @@ mod tests {
             ("deepseek-v4.1-flash", up(Some(99.0), Some(20.0), None)),
             ("kimi-k3", up(Some(99.0), Some(20.0), None)),
         ]);
-        let (primary, _small) =
-            choose_refs(["kimi-k3", "deepseek-v4.1-flash"], Some(&report));
+        let (primary, _small) = choose_refs(["kimi-k3", "deepseek-v4.1-flash"], Some(&report));
         assert_eq!(primary.as_deref(), Some("deepseek-v4.1-flash"));
     }
 
@@ -826,11 +801,13 @@ mod tests {
         let (primary, _small) = choose_status(&models, Some(&report));
         assert_eq!(primary.as_deref(), Some("kimi-k3"));
         let converted = Report::from_status(&report);
-        assert!(converted.info("deepseek-v4.1-flash").unwrap().probe_forbidden);
-        assert_eq!(
-            converted.info("kimi-k3").unwrap().latency_ms,
-            Some(1200)
+        assert!(
+            converted
+                .info("deepseek-v4.1-flash")
+                .unwrap()
+                .probe_forbidden
         );
+        assert_eq!(converted.info("kimi-k3").unwrap().latency_ms, Some(1200));
     }
 
     #[test]

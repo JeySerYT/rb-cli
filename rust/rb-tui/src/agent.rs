@@ -77,11 +77,7 @@ pub fn tail(paths: &AppPaths, limit: usize) -> Vec<String> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
         Err(error) => {
             let message = error.to_string();
-            debug::warn(
-                "agent",
-                "agent.log не читается",
-                &[("error", &message)],
-            );
+            debug::warn("agent", "agent.log не читается", &[("error", &message)]);
             Vec::new()
         }
     }
@@ -287,10 +283,7 @@ pub fn probe_summary(results: &[Row]) -> Option<String> {
     if results.is_empty() {
         return None;
     }
-    let ok = results
-        .iter()
-        .filter(|row| row.1 == "OK")
-        .count();
+    let ok = results.iter().filter(|row| row.1 == "OK").count();
     let mut parts = vec![format!("проба {ok}/{}", results.len())];
     for (mid, status_text, ttft, _tts, _total, _tokens, _fp, msg) in results {
         let mut detail = format!("{mid}={status_text}");
@@ -315,22 +308,16 @@ fn one_cycle_inner(
     source: Option<&str>,
     status_enabled: bool,
     fetch: impl FnOnce(&str, &str, Option<&str>, Option<&Path>) -> Result<Catalog, String>,
-    sync_fn: impl FnOnce(
-            &AppPaths,
-            &[String],
-            &[String],
-            &[String],
-            Option<&CatalogMeta>,
-        ) -> bool,
+    sync_fn: impl FnOnce(&AppPaths, &[String], &[String], &[String], Option<&CatalogMeta>) -> bool,
     run_probe: impl FnOnce(
-            &AppPaths,
-            &str,
-            &str,
-            &[String],
-            Option<i64>,
-            bool,
-            bool,
-        ) -> (Option<Vec<Row>>, bool, Vec<String>),
+        &AppPaths,
+        &str,
+        &str,
+        &[String],
+        Option<i64>,
+        bool,
+        bool,
+    ) -> (Option<Vec<Row>>, bool, Vec<String>),
 ) -> (String, Option<Vec<Row>>) {
     let key = key.filter(|value| !value.is_empty());
     let source = source
@@ -377,15 +364,8 @@ fn one_cycle_inner(
 
     let mut results = None;
     if let Some(key) = key.filter(|_| probe_budget > 0) {
-        let (rows, _throttled, lines) = run_probe(
-            paths,
-            base,
-            key,
-            &live,
-            Some(probe_budget),
-            false,
-            false,
-        );
+        let (rows, _throttled, lines) =
+            run_probe(paths, base, key, &live, Some(probe_budget), false, false);
         for line in lines {
             let trimmed = line.trim();
             if !trimmed.is_empty() {
@@ -435,14 +415,10 @@ pub fn one_cycle(
         probe_budget,
         source,
         status_enabled,
-        |source, base, key, ide_cache| {
-            catalog::fetch(source, Some(base), key, ide_cache)
-        },
+        |source, base, key, ide_cache| catalog::fetch(source, Some(base), key, ide_cache),
         |paths, new, gone, live, meta| sync::auto_sync(paths, new, gone, live, meta),
         |paths, base, key, live, budget, progress, verbose| {
-            commands::run_probe_cycle_capture(
-                paths, base, key, live, budget, progress, verbose,
-            )
+            commands::run_probe_cycle_capture(paths, base, key, live, budget, progress, verbose)
         },
     )
 }
@@ -455,11 +431,7 @@ pub fn run(paths: &AppPaths, every: u64, probe_budget: i64, once: bool, echo: bo
     let _lock = match acquire_lock(paths) {
         Some(lock) => lock,
         None => {
-            log_line(
-                paths,
-                "агент уже запущен, второй экземпляр не нужен",
-                echo,
-            );
+            log_line(paths, "агент уже запущен, второй экземпляр не нужен", echo);
             return 0;
         }
     };
@@ -553,12 +525,7 @@ mod tests {
     use super::*;
     use crate::status::ModelStatus;
 
-    fn row(
-        mid: &str,
-        status_text: &str,
-        ttft: Option<f64>,
-        msg: &str,
-    ) -> Row {
+    fn row(mid: &str, status_text: &str, ttft: Option<f64>, msg: &str) -> Row {
         (
             mid.to_string(),
             status_text.to_string(),
@@ -586,10 +553,7 @@ mod tests {
 
     fn tmp_paths() -> (tempfile::TempDir, AppPaths) {
         let tmp = tempfile::tempdir().unwrap();
-        let paths = AppPaths::new(
-            tmp.path().join("opencode.json"),
-            tmp.path().join("cache"),
-        );
+        let paths = AppPaths::new(tmp.path().join("opencode.json"), tmp.path().join("cache"));
         (tmp, paths)
     }
 
@@ -654,7 +618,11 @@ mod tests {
     #[test]
     fn log_line_strips_ansi_and_secrets_and_tail_reads_it() {
         let (_tmp, paths) = tmp_paths();
-        log_line(&paths, "\x1b[31m⛔ предел\x1b[0m api_key=sk-secret123456", false);
+        log_line(
+            &paths,
+            "\x1b[31m⛔ предел\x1b[0m api_key=sk-secret123456",
+            false,
+        );
         log_line(&paths, "второе", false);
         let text = fs::read_to_string(paths.agent_log()).unwrap();
         assert!(text.contains("⛔ предел"));
@@ -675,7 +643,9 @@ mod tests {
         let mut text = String::new();
         let mut index = 0;
         while text.len() as u64 <= MAX_LOG_BYTES {
-            text.push_str(&format!("строка {index} ----------------------------------------\n"));
+            text.push_str(&format!(
+                "строка {index} ----------------------------------------\n"
+            ));
             index += 1;
         }
         fs::write(paths.agent_log(), &text).unwrap();
@@ -683,7 +653,11 @@ mod tests {
         let after = fs::read_to_string(paths.agent_log()).unwrap();
         assert!(after.len() as u64 <= MAX_LOG_BYTES);
         assert_eq!(after.lines().count(), KEEP_LOG_LINES);
-        assert!(after.lines().last().unwrap().starts_with(&format!("строка {}", index - 1)));
+        assert!(after
+            .lines()
+            .last()
+            .unwrap()
+            .starts_with(&format!("строка {}", index - 1)));
     }
 
     #[test]
@@ -778,9 +752,7 @@ mod tests {
                 assert!(gone.is_empty());
                 true
             },
-            |_paths, _base, _key, _live, _budget, _progress, _verbose| {
-                (None, false, Vec::new())
-            },
+            |_paths, _base, _key, _live, _budget, _progress, _verbose| (None, false, Vec::new()),
         );
         assert!(summary.contains("каталог=2"));
         assert!(summary.contains("новых=1"));
@@ -887,9 +859,7 @@ mod tests {
             |_paths, _new, _gone, _live, _meta| {
                 panic!("auto_sync не должен вызываться без каталога")
             },
-            |_paths, _base, _key, _live, _budget, _progress, _verbose| {
-                (None, false, Vec::new())
-            },
+            |_paths, _base, _key, _live, _budget, _progress, _verbose| (None, false, Vec::new()),
         );
         assert_eq!(summary, "каталог недоступен: HTTP 500");
         assert!(results.is_none());

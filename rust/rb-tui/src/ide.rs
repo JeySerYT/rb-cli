@@ -53,11 +53,7 @@ pub fn cache_candidates(env: &HashMap<String, String>, home: &Path) -> Vec<PathB
     let base = ide_home(env, home);
     STATE_DIRS
         .iter()
-        .map(|state| {
-            base.join(state)
-                .join("iishko")
-                .join("models-cache.json")
-        })
+        .map(|state| base.join(state).join("iishko").join("models-cache.json"))
         .collect()
 }
 
@@ -461,8 +457,7 @@ mod tests {
     #[test]
     fn load_catalog_reports_missing_and_empty() {
         let missing = Path::new("/missing/models-cache.json");
-        let error =
-            load_catalog(Some(missing), &env(&[]), Path::new("/home/me")).unwrap_err();
+        let error = load_catalog(Some(missing), &env(&[]), Path::new("/home/me")).unwrap_err();
         assert!(error.contains("не найден"));
 
         let tmp = tempfile::tempdir().unwrap();

@@ -273,7 +273,11 @@ mod tests {
                 "other": {"model": "reformboss/gone"}
             }
         }"#;
-        let fixed = fix_model_refs(text, &live(&["deepseek-v4-flash"]), Some("deepseek-v4-flash"));
+        let fixed = fix_model_refs(
+            text,
+            &live(&["deepseek-v4-flash"]),
+            Some("deepseek-v4-flash"),
+        );
         assert!(fixed.contains(r#""model": "reformboss/deepseek-v4-flash""#));
         assert!(fixed.contains(r#""small_model": "deepseek-v4-flash""#));
         assert!(fixed.contains("// model: \"старый\""));
@@ -283,7 +287,11 @@ mod tests {
     #[test]
     fn foreign_provider_refs_are_left_alone() {
         let text = r#"{"model": "openai/gpt-5"}"#;
-        let fixed = fix_model_refs(text, &live(&["deepseek-v4-flash"]), Some("deepseek-v4-flash"));
+        let fixed = fix_model_refs(
+            text,
+            &live(&["deepseek-v4-flash"]),
+            Some("deepseek-v4-flash"),
+        );
         assert_eq!(fixed, text);
     }
 
@@ -291,7 +299,11 @@ mod tests {
     fn live_refs_and_missing_primary_do_not_change_text() {
         let text = r#"{"model": "reformboss/deepseek-v4-flash"}"#;
         assert_eq!(
-            fix_model_refs(text, &live(&["deepseek-v4-flash"]), Some("deepseek-v4-flash")),
+            fix_model_refs(
+                text,
+                &live(&["deepseek-v4-flash"]),
+                Some("deepseek-v4-flash")
+            ),
             text
         );
         assert_eq!(
@@ -359,10 +371,7 @@ mod tests {
                 ..crate::picker::ModelInfo::default()
             },
         );
-        let chosen = primary_model_with_report(
-            ["deepseek-v4.1-flash", "kimi-k3"],
-            Some(&report),
-        );
+        let chosen = primary_model_with_report(["deepseek-v4.1-flash", "kimi-k3"], Some(&report));
         assert_eq!(chosen.as_deref(), Some("kimi-k3"));
         assert_eq!(
             primary_model_with_report(["deepseek-v4.1-flash", "kimi-k3"], None).as_deref(),

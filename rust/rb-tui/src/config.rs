@@ -691,14 +691,8 @@ fn unified_diff(old: &[&str], new: &[&str], fromfile: &str, tofile: &str) -> Str
     for (start_change, end_change) in groups {
         let start = start_change.saturating_sub(context);
         let end = (end_change + context + 1).min(ops.len());
-        let old_before = ops[..start]
-            .iter()
-            .filter(|(kind, _)| *kind != '+')
-            .count();
-        let new_before = ops[..start]
-            .iter()
-            .filter(|(kind, _)| *kind != '-')
-            .count();
+        let old_before = ops[..start].iter().filter(|(kind, _)| *kind != '+').count();
+        let new_before = ops[..start].iter().filter(|(kind, _)| *kind != '-').count();
         let old_len = ops[start..end]
             .iter()
             .filter(|(kind, _)| *kind != '+')

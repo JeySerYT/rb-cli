@@ -138,9 +138,7 @@ pub fn save_catalog(
             Value::Object(
                 owned
                     .iter()
-                    .map(|(model, provider)| {
-                        (model.clone(), Value::String(provider.clone()))
-                    })
+                    .map(|(model, provider)| (model.clone(), Value::String(provider.clone())))
                     .collect(),
             ),
         );
@@ -216,10 +214,7 @@ pub fn save_missing(path: &Path, missing: &Missing) -> io::Result<()> {
 /// Строка в `auto-sync.log` и в stdout. Ошибку файла глотаем: событие всё
 /// равно попадёт в отладочную папку.
 pub fn log_auto(path: &Path, message: &str) {
-    let line = format!(
-        "{} {message}",
-        Local::now().format("%Y-%m-%d %H:%M:%S")
-    );
+    let line = format!("{} {message}", Local::now().format("%Y-%m-%d %H:%M:%S"));
     let result = (|| -> io::Result<()> {
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
         writeln!(file, "{line}")
@@ -287,7 +282,10 @@ pub fn auto_model_enabled() -> bool {
 
 /// Выбрать `(основная, малая)` для конфига. С живым статусом решает picker,
 /// без него остаются старые предпочтения по имени.
-pub fn choose_refs(live: &[String], status: Option<&StatusReport>) -> (Option<String>, Option<String>) {
+pub fn choose_refs(
+    live: &[String],
+    status: Option<&StatusReport>,
+) -> (Option<String>, Option<String>) {
     if live.is_empty() {
         return (None, None);
     }
@@ -633,10 +631,7 @@ pub fn apply_edits(paths: &AppPaths, settings: &Settings, edits: &Edits) -> (boo
         raw = fixed;
     }
     let Some((open, close)) = config::find_models_span(&raw) else {
-        return (
-            false,
-            "не нашёл блок models в конфиге".to_string(),
-        );
+        return (false, "не нашёл блок models в конфиге".to_string());
     };
     let before = raw[..=open].to_string();
     let mut block = raw[open + 1..close].to_string();
@@ -736,9 +731,7 @@ pub fn apply_edits(paths: &AppPaths, settings: &Settings, edits: &Edits) -> (boo
     }
 
     if models_changed
-        && (!edits.comment_out.is_empty()
-            || !edits.deletes.is_empty()
-            || !edits.restore.is_empty())
+        && (!edits.comment_out.is_empty() || !edits.deletes.is_empty() || !edits.restore.is_empty())
     {
         if let Some((start, end, comma)) = last_active_line(&block) {
             let replacement = block[start..comma].to_string();
@@ -893,10 +886,9 @@ pub mod picker {
     use crate::status::StatusReport;
 
     pub use crate::picker::{
-        Candidate, CLASS_FAST, CLASS_NORMAL, CLASS_SMART, DEEPSEEK_BONUS, DEGRADED_PENALTY,
-        FAMILY, LATENCY_BONUS, LATENCY_MS_PER_POINT, SMALL_HINTS, SMART_HINTS, SNAPSHOT_BONUS,
-        TPS_CAP, TPS_WEIGHT, UNKNOWN_REPORTED_PENALTY, UNKNOWN_UNREPORTED_PENALTY, UP_BONUS,
-        UPTIME_WEIGHT,
+        Candidate, CLASS_FAST, CLASS_NORMAL, CLASS_SMART, DEEPSEEK_BONUS, DEGRADED_PENALTY, FAMILY,
+        LATENCY_BONUS, LATENCY_MS_PER_POINT, SMALL_HINTS, SMART_HINTS, SNAPSHOT_BONUS, TPS_CAP,
+        TPS_WEIGHT, UNKNOWN_REPORTED_PENALTY, UNKNOWN_UNREPORTED_PENALTY, UPTIME_WEIGHT, UP_BONUS,
     };
 
     fn converted(report: Option<&StatusReport>) -> Option<Report> {
@@ -982,11 +974,12 @@ fn int_field(value: Option<&Value>) -> Option<i64> {
         Value::Number(number) => number
             .as_i64()
             .or_else(|| number.as_f64().map(|value| value.trunc() as i64)),
-        Value::String(text) => text
-            .trim()
-            .parse::<i64>()
-            .ok()
-            .or_else(|| text.trim().parse::<f64>().ok().map(|value| value.trunc() as i64)),
+        Value::String(text) => text.trim().parse::<i64>().ok().or_else(|| {
+            text.trim()
+                .parse::<f64>()
+                .ok()
+                .map(|value| value.trunc() as i64)
+        }),
         _ => None,
     }
 }
@@ -1051,10 +1044,7 @@ pub fn auto_sync_with(
         .filter(|value| !value.is_empty());
 
     if cache_is_stale(source_meta) {
-        let hours = source_meta
-            .and_then(|meta| meta.age_seconds)
-            .unwrap_or(0)
-            / 3600;
+        let hours = source_meta.and_then(|meta| meta.age_seconds).unwrap_or(0) / 3600;
         log_auto(
             &paths.auto_log(),
             &format!(
@@ -1258,11 +1248,7 @@ pub fn auto_sync_with(
     {
         if let Err(error) = save_missing(&paths.missing(), &missing) {
             let message = error.to_string();
-            debug::error(
-                "sync",
-                "не записал missing.json",
-                &[("error", &message)],
-            );
+            debug::error("sync", "не записал missing.json", &[("error", &message)]);
         }
         status::save_hidden(&paths.status_hidden(), &status_plan.state);
         auto_cleanup(paths, None, None);
@@ -1277,10 +1263,7 @@ pub fn auto_sync_with(
             .unwrap_or_default();
         log_auto(
             &paths.auto_log(),
-            &format!(
-                "sync: каталог={}, новых нет{tail}{model_note}",
-                live.len()
-            ),
+            &format!("sync: каталог={}, новых нет{tail}{model_note}", live.len()),
         );
         return true;
     }
@@ -1311,11 +1294,7 @@ pub fn auto_sync_with(
         }
         if let Err(error) = save_missing(&paths.missing(), &missing) {
             let message = error.to_string();
-            debug::error(
-                "sync",
-                "не записал missing.json",
-                &[("error", &message)],
-            );
+            debug::error("sync", "не записал missing.json", &[("error", &message)]);
         }
         status::save_hidden(&paths.status_hidden(), &status_plan.state);
         let mut parts = vec![
@@ -1342,10 +1321,7 @@ pub fn auto_sync_with(
         parts.push(format!("бэкап={message}"));
         log_auto(&paths.auto_log(), &format!("sync: {}", parts.join(", ")));
         if !to_prune.is_empty() {
-            log_auto(
-                &paths.auto_log(),
-                &format!("  - {}", to_prune.join(", ")),
-            );
+            log_auto(&paths.auto_log(), &format!("  - {}", to_prune.join(", ")));
         }
         if !to_hide.is_empty() {
             log_auto(
@@ -1646,12 +1622,10 @@ mod tests {
     #[test]
     fn apply_edits_restores_multiline_comment() {
         let (_tmp, paths) = setup(BASE_CONFIG);
-        let raw = fs::read_to_string(&paths.config)
-            .unwrap()
-            .replace(
-                "\"qwen-max\": { \"name\": \"Qwen Max\" }",
-                "\"qwen-max\": {\n          \"name\": \"Qwen Max\"\n        }",
-            );
+        let raw = fs::read_to_string(&paths.config).unwrap().replace(
+            "\"qwen-max\": { \"name\": \"Qwen Max\" }",
+            "\"qwen-max\": {\n          \"name\": \"Qwen Max\"\n        }",
+        );
         fs::write(&paths.config, raw).unwrap();
         let settings = settings_for(&paths);
         let comment = Edits {
@@ -1691,8 +1665,7 @@ mod tests {
         };
         let (ok, _) = apply_edits(&paths, &settings, &edits);
         assert!(ok);
-        let value: Value =
-            serde_json::from_str(&config::read_raw(&paths.config).unwrap()).unwrap();
+        let value: Value = serde_json::from_str(&config::read_raw(&paths.config).unwrap()).unwrap();
         assert_eq!(value["model"], "reformboss/live-model");
         assert_eq!(value["small_model"], "other/old");
 
@@ -1707,8 +1680,7 @@ mod tests {
         };
         let (ok, _) = apply_edits(&paths, &settings, &forced);
         assert!(ok);
-        let value: Value =
-            serde_json::from_str(&config::read_raw(&paths.config).unwrap()).unwrap();
+        let value: Value = serde_json::from_str(&config::read_raw(&paths.config).unwrap()).unwrap();
         assert_eq!(value["model"], "reformboss/new-best");
         assert_eq!(value["small_model"], "other/old");
         let fixed = fix_model_refs_ext(
@@ -1823,10 +1795,17 @@ mod tests {
             r#"{"provider":{"reformboss":{"models":{"gone":{}}}},
                "model":"reformboss/gone"}"#,
         );
-        let ok = auto_sync_with(&paths, &[], &[], &strings(&["live-model"]), None, None, &options());
+        let ok = auto_sync_with(
+            &paths,
+            &[],
+            &[],
+            &strings(&["live-model"]),
+            None,
+            None,
+            &options(),
+        );
         assert!(ok);
-        let value: Value =
-            serde_json::from_str(&config::read_raw(&paths.config).unwrap()).unwrap();
+        let value: Value = serde_json::from_str(&config::read_raw(&paths.config).unwrap()).unwrap();
         assert_eq!(value["model"], "reformboss/live-model");
         assert!(backup_count(paths.config.parent().unwrap(), &paths.config) >= 1);
     }
@@ -1872,8 +1851,14 @@ mod tests {
             &options(),
         );
         assert!(ok);
-        assert_eq!(fs::read_to_string(&paths.config).unwrap(), ALIVE_GONE_CONFIG);
-        assert_eq!(backup_count(paths.config.parent().unwrap(), &paths.config), 0);
+        assert_eq!(
+            fs::read_to_string(&paths.config).unwrap(),
+            ALIVE_GONE_CONFIG
+        );
+        assert_eq!(
+            backup_count(paths.config.parent().unwrap(), &paths.config),
+            0
+        );
         let missing = load_missing(&paths.missing());
         let item = missing.get("gone").unwrap();
         assert_eq!(item["count"], 1);
@@ -1898,7 +1883,10 @@ mod tests {
             &opts,
         );
         assert!(first);
-        assert_eq!(fs::read_to_string(&paths.config).unwrap(), ALIVE_GONE_CONFIG);
+        assert_eq!(
+            fs::read_to_string(&paths.config).unwrap(),
+            ALIVE_GONE_CONFIG
+        );
         assert_eq!(load_missing(&paths.missing())["gone"]["count"], 1);
         let second = auto_sync_with(
             &paths,
@@ -1924,7 +1912,10 @@ mod tests {
         let ok = auto_sync_with(&paths, &new, &[], &live, Some(&meta), None, &options());
         assert!(ok);
         assert_eq!(fs::read_to_string(&paths.config).unwrap(), BASE_CONFIG);
-        assert_eq!(backup_count(paths.config.parent().unwrap(), &paths.config), 0);
+        assert_eq!(
+            backup_count(paths.config.parent().unwrap(), &paths.config),
+            0
+        );
         assert!(log_text(&paths).contains("IDE-кеш устарел (90 ч)"));
     }
 
@@ -1976,7 +1967,9 @@ mod tests {
         assert_eq!(name, "opencode.json.bak-20260101-000000");
         let raw = fs::read_to_string(&config_path).unwrap();
         assert!(raw.contains("reformboss"));
-        assert!(log_text(&paths).contains("rollback: восстановлен opencode.json.bak-20260101-000000"));
+        assert!(
+            log_text(&paths).contains("rollback: восстановлен opencode.json.bak-20260101-000000")
+        );
     }
 
     #[test]
@@ -2047,7 +2040,10 @@ mod tests {
         let ok = auto_sync_with(&paths, &[], &[], &live, None, None, &opts);
         assert!(ok);
         assert_eq!(fs::read_to_string(&paths.config).unwrap(), BASE_CONFIG);
-        assert_eq!(backup_count(paths.config.parent().unwrap(), &paths.config), 0);
+        assert_eq!(
+            backup_count(paths.config.parent().unwrap(), &paths.config),
+            0
+        );
         assert!(log_text(&paths).contains("новых нет"));
     }
 
@@ -2061,7 +2057,10 @@ mod tests {
         let ok = auto_sync_with(&paths, &[], &[], &live, None, Some(&rep), &opts);
         assert!(ok);
         assert_eq!(fs::read_to_string(&paths.config).unwrap(), BASE_CONFIG);
-        assert_eq!(backup_count(paths.config.parent().unwrap(), &paths.config), 0);
+        assert_eq!(
+            backup_count(paths.config.parent().unwrap(), &paths.config),
+            0
+        );
     }
 
     #[test]
@@ -2224,7 +2223,10 @@ mod tests {
         let ok = auto_sync_with(&paths, &[], &[], &live, None, Some(&rep), &opts);
         assert!(ok);
         assert_eq!(fs::read_to_string(&paths.config).unwrap(), BASE_CONFIG);
-        assert_eq!(backup_count(paths.config.parent().unwrap(), &paths.config), 0);
+        assert_eq!(
+            backup_count(paths.config.parent().unwrap(), &paths.config),
+            0
+        );
         assert!(log_text(&paths).contains("новых нет"));
     }
 
@@ -2244,8 +2246,9 @@ mod tests {
         let (primary, small) = picker::choose_with_pins(&models, Some(&rep), None, None);
         assert_eq!(primary.as_deref(), Some("deepseek-v4-1-flash"));
         assert_eq!(small.as_deref(), Some("deepseek-v4-1-flash"));
-        assert!(picker::quality("deepseek-v4.1-flash-1017")
-            > picker::quality("deepseek-v4.1-flash"));
+        assert!(
+            picker::quality("deepseek-v4.1-flash-1017") > picker::quality("deepseek-v4.1-flash")
+        );
 
         let with_down = report(
             &[
@@ -2260,7 +2263,9 @@ mod tests {
         let ranked_all = picker::rank(&models, Some(&with_down), true);
         assert_eq!(ranked_all.len(), 2);
         assert_eq!(
-            picker::choose_with_pins(&models, Some(&with_down), None, None).0.as_deref(),
+            picker::choose_with_pins(&models, Some(&with_down), None, None)
+                .0
+                .as_deref(),
             Some("deepseek-v4-1-flash")
         );
 
@@ -2317,12 +2322,8 @@ mod tests {
             "up",
             true,
         );
-        let (primary, _) = picker::choose_with_pins(
-            &models,
-            Some(&unusable),
-            Some("deepseek-v4-pro"),
-            None,
-        );
+        let (primary, _) =
+            picker::choose_with_pins(&models, Some(&unusable), Some("deepseek-v4-pro"), None);
         assert_eq!(primary.as_deref(), Some("deepseek-v4.1-flash"));
 
         let lines = picker::explain(&models, Some(&rep), 1, false);

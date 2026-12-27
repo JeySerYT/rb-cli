@@ -122,7 +122,8 @@ pub fn parse_env_ref(key: &str) -> Option<String> {
         if ch == '}' {
             return if name.is_empty() { None } else { Some(name) };
         }
-        let valid = ch.is_ascii_alphabetic() || ch == '_' || (!name.is_empty() && ch.is_ascii_digit());
+        let valid =
+            ch.is_ascii_alphabetic() || ch == '_' || (!name.is_empty() && ch.is_ascii_digit());
         if !valid {
             return None;
         }
@@ -186,8 +187,7 @@ pub fn http_json_with_timeout(
         Some(body) => {
             let (_, text) =
                 http::post_json(url, &headers, body, timeout).map_err(|error| describe(&error))?;
-            serde_json::from_str(&text)
-                .map_err(|_| "JSONDecodeError".to_string())
+            serde_json::from_str(&text).map_err(|_| "JSONDecodeError".to_string())
         }
         None => http::get_json(url, &headers, timeout).map_err(|error| describe(&error)),
     }
@@ -359,10 +359,8 @@ mod tests {
 
     #[test]
     fn fetch_catalog_reports_http_status() {
-        let error = fetch_catalog_with("https://x/v1", "k", |_, _| {
-            Err("HTTP 403".to_string())
-        })
-        .unwrap_err();
+        let error = fetch_catalog_with("https://x/v1", "k", |_, _| Err("HTTP 403".to_string()))
+            .unwrap_err();
         assert_eq!(error, "HTTP 403");
     }
 }

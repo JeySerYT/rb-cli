@@ -113,10 +113,7 @@ pub fn build_view(
             continue;
         };
         let status = stats["status"].as_str().unwrap_or("unknown");
-        let current = counts
-            .get(status)
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
+        let current = counts.get(status).and_then(Value::as_u64).unwrap_or(0);
         counts.insert(status.to_string(), Value::from(current + 1));
         checks += stats["total"].as_u64().unwrap_or(0);
         models.push(model_entry(mid, &stats, owned, tags));
@@ -325,8 +322,7 @@ mod tests {
     #[test]
     fn model_detail_uses_history() {
         let data = sample_metrics();
-        let detail =
-            build_model_detail(&data, "alpha/model", None, DEFAULT_HISTORY_LIMIT).unwrap();
+        let detail = build_model_detail(&data, "alpha/model", None, DEFAULT_HISTORY_LIMIT).unwrap();
         assert_eq!(detail["model"], "alpha/model");
         assert_eq!(detail["history"].as_array().unwrap().len(), 3);
         assert_eq!(detail["history"][0]["model"], "alpha/model");

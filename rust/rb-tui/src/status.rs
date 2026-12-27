@@ -37,8 +37,19 @@ pub const HIDE_AFTER_HOURS: f64 = 6.0;
 
 const OFF_WORDS: [&str; 6] = ["0", "false", "off", "no", "нет", "выкл"];
 const UP_WORDS: [&str; 13] = [
-    "operational", "up", "ok", "online", "working", "healthy", "available", "none", "normal",
-    "работает", "доступна", "доступен", "штатно",
+    "operational",
+    "up",
+    "ok",
+    "online",
+    "working",
+    "healthy",
+    "available",
+    "none",
+    "normal",
+    "работает",
+    "доступна",
+    "доступен",
+    "штатно",
 ];
 const DEGRADED_WORDS: [&str; 13] = [
     "degraded",
@@ -91,7 +102,9 @@ const DEGRADED_PHRASES: [&str; 4] = [
     "частичный сбой",
     "деградация",
 ];
-const MODEL_KEYS: [&str; 7] = ["model", "model_id", "modelId", "id", "slug", "name", "title"];
+const MODEL_KEYS: [&str; 7] = [
+    "model", "model_id", "modelId", "id", "slug", "name", "title",
+];
 const UPTIME_KEYS: [&str; 9] = [
     "uptime",
     "uptime_percent",
@@ -826,7 +839,11 @@ fn lookup_map(known: &[String]) -> HashMap<String, String> {
     lookup
 }
 
-fn match_model(candidate: &str, lookup: &HashMap<String, String>, allow_unknown: bool) -> Option<String> {
+fn match_model(
+    candidate: &str,
+    lookup: &HashMap<String, String>,
+    allow_unknown: bool,
+) -> Option<String> {
     let mut text = candidate.trim().to_string();
     if text.is_empty() {
         return None;
@@ -861,9 +878,7 @@ fn plausible_model(text: &str) -> bool {
     if !pattern.is_match(text) {
         return false;
     }
-    if !text.chars().any(|ch| ch.is_ascii_digit())
-        && !text.chars().any(|ch| "-_/:.".contains(ch))
-    {
+    if !text.chars().any(|ch| ch.is_ascii_digit()) && !text.chars().any(|ch| "-_/:.".contains(ch)) {
         return false;
     }
     !low.ends_with("-api") && !low.ends_with("-gateway") && !low.ends_with("-status")
@@ -1025,13 +1040,7 @@ fn walk_json(
                         }
                         if let Some(mid) = mid.as_deref() {
                             if inner_uptime.is_some() || inner_state.is_some() {
-                                merge_model(
-                                    found,
-                                    mid,
-                                    inner_uptime,
-                                    inner_state.as_deref(),
-                                    key,
-                                );
+                                merge_model(found, mid, inner_uptime, inner_state.as_deref(), key);
                             }
                         }
                         let child_is_model = inside_model
@@ -1106,7 +1115,10 @@ fn html_unescape(text: &str) -> String {
 
 fn visible_text(text: &str) -> String {
     let mut out = text.to_string();
-    for pattern in [r"(?is)<script\b.*?</script[^>]*>", r"(?is)<style\b.*?</style[^>]*>"] {
+    for pattern in [
+        r"(?is)<script\b.*?</script[^>]*>",
+        r"(?is)<style\b.*?</style[^>]*>",
+    ] {
         if let Ok(re) = Regex::new(pattern) {
             out = re.replace_all(&out, " ").to_string();
         }
@@ -1253,7 +1265,11 @@ fn percent_near(text: &str, start: usize, end: usize, limit: usize) -> Option<f6
         } else {
             name_start.saturating_sub(whole.end()) + 10_000
         };
-        if best.as_ref().map(|(current, _)| distance < *current).unwrap_or(true) {
+        if best
+            .as_ref()
+            .map(|(current, _)| distance < *current)
+            .unwrap_or(true)
+        {
             best = Some((distance, number.as_str().to_string()));
         }
     }
@@ -1310,11 +1326,7 @@ fn row_end(map: &PlainMap, end: usize, known: &[String], current: &str) -> usize
             if needle.chars().count() < 3 {
                 continue;
             }
-            if let Some(found) = map
-                .low
-                .get(low_end..)
-                .and_then(|tail| tail.find(&needle))
-            {
+            if let Some(found) = map.low.get(low_end..).and_then(|tail| tail.find(&needle)) {
                 limit = limit.min(map.to_plain(low_end + found));
             }
         }
@@ -1392,11 +1404,7 @@ fn parse_text(
     if info.uptime.is_none() {
         for keyword in ["uptime", "доступность", "availability"] {
             let mut offset = 0;
-            while let Some(found_at) = map
-                .low
-                .get(offset..)
-                .and_then(|tail| tail.find(keyword))
-            {
+            while let Some(found_at) = map.low.get(offset..).and_then(|tail| tail.find(keyword)) {
                 let start_low = offset + found_at;
                 let end_low = start_low + keyword.len();
                 let start = map.to_plain(start_low);
@@ -1524,10 +1532,7 @@ fn fetch_text(target: &str, timeout: Duration) -> (Option<String>, String) {
     if target.is_empty() {
         return (None, "адрес статуса не задан".to_string());
     }
-    let headers = [(
-        "Accept",
-        "application/json,text/html;q=0.9,*/*;q=0.8",
-    )];
+    let headers = [("Accept", "application/json,text/html;q=0.9,*/*;q=0.8")];
     match http::get(target, &headers, timeout) {
         Ok(text) => (Some(truncate_bytes(text, MAX_BYTES)), String::new()),
         Err(error) => {
@@ -1616,7 +1621,10 @@ pub fn network_allowed() -> bool {
     }
     let under_test_binary = std::env::current_exe()
         .ok()
-        .and_then(|path| path.parent().map(|parent| parent.file_name().is_some_and(|name| name == "deps")))
+        .and_then(|path| {
+            path.parent()
+                .map(|parent| parent.file_name().is_some_and(|name| name == "deps"))
+        })
         .unwrap_or(false);
     !under_test_binary
 }
@@ -2051,8 +2059,7 @@ pub fn plan_with_keep(
         .state
         .iter()
         .filter(|(mid, item)| {
-            (!reported.contains(mid.as_str()) && !item.hidden)
-                || !known.contains(mid.as_str())
+            (!reported.contains(mid.as_str()) && !item.hidden) || !known.contains(mid.as_str())
         })
         .map(|(mid, _)| mid.clone())
         .collect();
@@ -2226,10 +2233,7 @@ mod tests {
             <tr><td>qwen-max</td><td>44%</td><td>down</td></tr>
         </table>"#;
         let parsed = parse(text, &known(&["deepseek-v4-1-flash", "qwen-max"]));
-        assert_eq!(
-            parsed.models["deepseek-v4-1-flash"].uptime,
-            Some(99.9)
-        );
+        assert_eq!(parsed.models["deepseek-v4-1-flash"].uptime, Some(99.9));
         assert_eq!(parsed.models["deepseek-v4-1-flash"].state, "up");
         assert_eq!(parsed.models["qwen-max"].uptime, Some(44.0));
         assert_eq!(parsed.models["qwen-max"].state, "down");
@@ -2278,7 +2282,10 @@ mod tests {
 
     #[test]
     fn next_tick_rolls_over_midnight() {
-        assert_eq!(next_tick(at(23, 59), INTERVAL), at(0, 0) + chrono::Duration::days(1));
+        assert_eq!(
+            next_tick(at(23, 59), INTERVAL),
+            at(0, 0) + chrono::Duration::days(1)
+        );
     }
 
     #[test]
@@ -2552,10 +2559,7 @@ mod tests {
         );
         assert_eq!(parse_uptime(Some(&Value::from(101))), None);
         assert_eq!(parse_uptime(Some(&Value::from(-1))), None);
-        assert_eq!(
-            parse_uptime(Some(&Value::String("NaN".to_string()))),
-            None
-        );
+        assert_eq!(parse_uptime(Some(&Value::String("NaN".to_string()))), None);
         assert_eq!(parse_uptime(Some(&Value::Bool(true))), None);
         assert_eq!(
             parse_float(Some(&Value::String(" 12,5 ".to_string()))),
@@ -2638,10 +2642,7 @@ mod tests {
 
     #[test]
     fn short_status_and_status_line_include_speed_and_success() {
-        let mut parsed = report(&[
-            ("qwen-max", 98.0, "up"),
-            ("kimi-k3", 10.0, "down"),
-        ]);
+        let mut parsed = report(&[("qwen-max", 98.0, "up"), ("kimi-k3", 10.0, "down")]);
         parsed.uptime = Some(99.5);
         parsed.tps = Some(12.25);
         parsed.success_1h = Some(66.3);
@@ -2687,7 +2688,10 @@ mod tests {
         )
         .unwrap();
         assert!(first.ok);
-        assert_eq!(first.fetched_at, at(19, 0).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        assert_eq!(
+            first.fetched_at,
+            at(19, 0).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+        );
 
         let failed = refresh_if_due_with(
             &paths,

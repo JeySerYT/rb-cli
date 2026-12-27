@@ -49,26 +49,12 @@ pub(super) fn apply_option(
             return Ok(());
         }
         (Some("config"), "--backups") => {
-            let value = optional_int(
-                name,
-                inline,
-                argv,
-                i,
-                command_missing,
-                30,
-            )?;
+            let value = optional_int(name, inline, argv, i, command_missing, 30)?;
             args.prune_backups = Some(value);
             return Ok(());
         }
         (Some("config"), "--metrics") => {
-            let value = optional_int(
-                name,
-                inline,
-                argv,
-                i,
-                command_missing,
-                90,
-            )?;
+            let value = optional_int(name, inline, argv, i, command_missing, 90)?;
             args.prune_metrics = Some(value);
             return Ok(());
         }
@@ -152,17 +138,35 @@ pub(super) fn apply_option(
 
     match name {
         // Глобальные опции.
-        "--version" => { reject_inline_flag(name, inline)?; args.version = true; },
-        "--yes" => { reject_inline_flag(name, inline)?; args.yes = true; },
-        "--no-telemetry" => { reject_inline_flag(name, inline)?; args.no_telemetry = true; },
+        "--version" => {
+            reject_inline_flag(name, inline)?;
+            args.version = true;
+        }
+        "--yes" => {
+            reject_inline_flag(name, inline)?;
+            args.yes = true;
+        }
+        "--no-telemetry" => {
+            reject_inline_flag(name, inline)?;
+            args.no_telemetry = true;
+        }
         "--config" => args.config = Some(value_after(name, inline, argv, i)?),
         "--key" => args.key = Some(value_after(name, inline, argv, i)?),
         "--base-url" => args.base_url = Some(value_after(name, inline, argv, i)?),
 
         // Плоские флаги прежних версий (и опции команд с тем же смыслом).
-        "--sync" => { reject_inline_flag(name, inline)?; args.sync = true; },
-        "--report" => { reject_inline_flag(name, inline)?; args.report = true; },
-        "--test" => { reject_inline_flag(name, inline)?; args.test = true; },
+        "--sync" => {
+            reject_inline_flag(name, inline)?;
+            args.sync = true;
+        }
+        "--report" => {
+            reject_inline_flag(name, inline)?;
+            args.report = true;
+        }
+        "--test" => {
+            reject_inline_flag(name, inline)?;
+            args.test = true;
+        }
         "--probe-model" => args.probe_model = Some(value_after(name, inline, argv, i)?),
         "--probe-budget" => {
             let value = optional_int(
@@ -175,7 +179,10 @@ pub(super) fn apply_option(
             )?;
             args.probe_budget = Some(value);
         }
-        "--probe-reset" => { reject_inline_flag(name, inline)?; args.probe_reset = true; },
+        "--probe-reset" => {
+            reject_inline_flag(name, inline)?;
+            args.probe_reset = true;
+        }
         "--top" => {
             let value = optional_int(name, inline, argv, i, command_missing, 10)?;
             args.top = Some(value);
@@ -186,7 +193,10 @@ pub(super) fn apply_option(
             args.sort = Some(raw);
         }
         "--trend" => args.trend = Some(value_after(name, inline, argv, i)?),
-        "--stats" => { reject_inline_flag(name, inline)?; args.stats = true; },
+        "--stats" => {
+            reject_inline_flag(name, inline)?;
+            args.stats = true;
+        }
         "--json" => {
             let value = optional_value(inline, argv, i, command_missing).unwrap_or_default();
             args.json = Some(value);
@@ -200,7 +210,10 @@ pub(super) fn apply_option(
             args.export_csv = Some(value);
         }
         "--history" => args.history = Some(value_after(name, inline, argv, i)?),
-        "--diff" => { reject_inline_flag(name, inline)?; args.diff = true; },
+        "--diff" => {
+            reject_inline_flag(name, inline)?;
+            args.diff = true;
+        }
         "--bench" => args.bench = Some(value_after(name, inline, argv, i)?),
         "--compare" => {
             let first = value_after(name, inline, argv, i)?;
@@ -208,13 +221,19 @@ pub(super) fn apply_option(
             args.compare = Some(vec![first, second]);
         }
         "--speed" => args.speed = Some(value_after(name, inline, argv, i)?),
-        "--serve" => { reject_inline_flag(name, inline)?; args.serve = true; },
+        "--serve" => {
+            reject_inline_flag(name, inline)?;
+            args.serve = true;
+        }
         "--serve-host" => args.serve_host = Some(value_after(name, inline, argv, i)?),
         "--serve-port" => {
             let raw = value_after(name, inline, argv, i)?;
             args.serve_port = Some(parse_int(name, &raw)?);
         }
-        "--config-check" => { reject_inline_flag(name, inline)?; args.config_check = true; },
+        "--config-check" => {
+            reject_inline_flag(name, inline)?;
+            args.config_check = true;
+        }
         "--prune-backups" => {
             let value = optional_int(name, inline, argv, i, command_missing, 30)?;
             args.prune_backups = Some(value);
@@ -223,12 +242,18 @@ pub(super) fn apply_option(
             let value = optional_int(name, inline, argv, i, command_missing, 90)?;
             args.prune_metrics = Some(value);
         }
-        "--test-notify" => { reject_inline_flag(name, inline)?; args.test_notify = true; },
+        "--test-notify" => {
+            reject_inline_flag(name, inline)?;
+            args.test_notify = true;
+        }
         "--debug-log" => {
             let value = optional_int(name, inline, argv, i, command_missing, 40)?;
             args.debug_log = Some(value);
         }
-        "--debug-clear" => { reject_inline_flag(name, inline)?; args.debug_clear = true; },
+        "--debug-clear" => {
+            reject_inline_flag(name, inline)?;
+            args.debug_clear = true;
+        }
         "--settings" => {
             let mut values: Vec<String> = Vec::new();
             if let Some(value) = inline {
@@ -255,13 +280,19 @@ pub(super) fn apply_option(
         "--fuzzy" => args.fuzzy = Some(value_after(name, inline, argv, i)?),
         "--filter" => args.filter = Some(value_after(name, inline, argv, i)?),
         "--info" => args.info = Some(value_after(name, inline, argv, i)?),
-        "--lifetime" => { reject_inline_flag(name, inline)?; args.lifetime = true; },
+        "--lifetime" => {
+            reject_inline_flag(name, inline)?;
+            args.lifetime = true;
+        }
         "--tag" => {
             let first = value_after(name, inline, argv, i)?;
             let second = value_after(name, None, argv, i)?;
             args.tag = Some(vec![first, second]);
         }
-        "--watch" => { reject_inline_flag(name, inline)?; args.watch = true; },
+        "--watch" => {
+            reject_inline_flag(name, inline)?;
+            args.watch = true;
+        }
         "--watch-interval" => {
             let raw = value_after(name, inline, argv, i)?;
             args.watch_interval = Some(parse_int(name, &raw)?);
@@ -270,17 +301,35 @@ pub(super) fn apply_option(
             let raw = value_after(name, inline, argv, i)?;
             args.watch_runs = Some(parse_int(name, &raw)?);
         }
-        "--daemon" => { reject_inline_flag(name, inline)?; args.daemon = true; },
+        "--daemon" => {
+            reject_inline_flag(name, inline)?;
+            args.daemon = true;
+        }
         "--every" => {
             let raw = value_after(name, inline, argv, i)?;
             args.every = Some(parse_int(name, &raw)?);
         }
-        "--once" => { reject_inline_flag(name, inline)?; args.once = true; },
-        "--anomalies" => { reject_inline_flag(name, inline)?; args.anomalies = true; },
-        "--group-by-owner" => { reject_inline_flag(name, inline)?; args.group_by_owner = true; },
+        "--once" => {
+            reject_inline_flag(name, inline)?;
+            args.once = true;
+        }
+        "--anomalies" => {
+            reject_inline_flag(name, inline)?;
+            args.anomalies = true;
+        }
+        "--group-by-owner" => {
+            reject_inline_flag(name, inline)?;
+            args.group_by_owner = true;
+        }
         "--webhook" => args.webhook = Some(value_after(name, inline, argv, i)?),
-        "--update" => { reject_inline_flag(name, inline)?; args.update = true; },
-        "--update-check" => { reject_inline_flag(name, inline)?; args.update_check = true; },
+        "--update" => {
+            reject_inline_flag(name, inline)?;
+            args.update = true;
+        }
+        "--update-check" => {
+            reject_inline_flag(name, inline)?;
+            args.update_check = true;
+        }
         "--source" => {
             let raw = value_after(name, inline, argv, i)?;
             check_choice_static(name, &raw, &SOURCE_CHOICES)?;
@@ -291,7 +340,10 @@ pub(super) fn apply_option(
             let value = optional_value(inline, argv, i, command_missing).unwrap_or_default();
             args.catalog_json = Some(value);
         }
-        "--list-agents" => { reject_inline_flag(name, inline)?; args.list_agents = true; },
+        "--list-agents" => {
+            reject_inline_flag(name, inline)?;
+            args.list_agents = true;
+        }
         "--export-agent" => {
             let raw = value_after(name, inline, argv, i)?;
             // Python: tuple(agents.targets()) + ("all",).
@@ -302,19 +354,40 @@ pub(super) fn apply_option(
         "--export-path" => args.export_path = Some(value_after(name, inline, argv, i)?),
         "--export-model" => args.export_model = Some(value_after(name, inline, argv, i)?),
         "--api-key" => args.api_key = Some(value_after(name, inline, argv, i)?),
-        "--setup" => { reject_inline_flag(name, inline)?; args.setup = true; },
+        "--setup" => {
+            reject_inline_flag(name, inline)?;
+            args.setup = true;
+        }
         "--agent" => {
             let raw = value_after(name, inline, argv, i)?;
             let choices = agent_choices();
             check_choice(name, &raw, &choices)?;
             args.agents.get_or_insert_with(Vec::new).push(raw);
         }
-        "--dry-run" => { reject_inline_flag(name, inline)?; args.dry_run = true; },
-        "--doctor" => { reject_inline_flag(name, inline)?; args.doctor = true; },
-        "--uninstall" => { reject_inline_flag(name, inline)?; args.uninstall = true; },
-        "--restore-config" => { reject_inline_flag(name, inline)?; args.restore_config = true; },
-        "--keep-cache" => { reject_inline_flag(name, inline)?; args.keep_cache = true; },
-        "--diag" => { reject_inline_flag(name, inline)?; args.diag = true; },
+        "--dry-run" => {
+            reject_inline_flag(name, inline)?;
+            args.dry_run = true;
+        }
+        "--doctor" => {
+            reject_inline_flag(name, inline)?;
+            args.doctor = true;
+        }
+        "--uninstall" => {
+            reject_inline_flag(name, inline)?;
+            args.uninstall = true;
+        }
+        "--restore-config" => {
+            reject_inline_flag(name, inline)?;
+            args.restore_config = true;
+        }
+        "--keep-cache" => {
+            reject_inline_flag(name, inline)?;
+            args.keep_cache = true;
+        }
+        "--diag" => {
+            reject_inline_flag(name, inline)?;
+            args.diag = true;
+        }
         "--report-bug" => {
             let value = optional_value(inline, argv, i, command_missing).unwrap_or_default();
             args.report_bug = Some(value);

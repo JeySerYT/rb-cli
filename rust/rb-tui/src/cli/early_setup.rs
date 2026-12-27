@@ -6,6 +6,7 @@ use chrono::Local;
 
 use super::helpers::{self, WAIT_MESSAGE};
 use super::parser::Args;
+use crate::agents;
 use crate::app::AppPaths;
 use crate::console;
 use crate::debug;
@@ -14,7 +15,6 @@ use crate::schedule;
 use crate::setup;
 use crate::status;
 use crate::utils::Paint;
-use crate::agents;
 
 /// Продолжение ранней части `main()` после `notify_update_available`.
 pub fn dispatch(paint: &Paint, paths: &AppPaths, args: &Args) -> Option<i32> {

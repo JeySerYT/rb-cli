@@ -27,7 +27,10 @@ fn assert_invalid(argv: &[&str]) {
 fn legacy_verbs_still_work() {
     assert!(parse(&["sync"]).sync);
     assert!(parse(&["report"]).report);
-    assert_eq!(parse(&["schedule", "install"]).schedule.as_deref(), Some("install"));
+    assert_eq!(
+        parse(&["schedule", "install"]).schedule.as_deref(),
+        Some("install")
+    );
     let args = parse(&["daemon", "--every", "60"]);
     assert!(args.daemon);
     assert_eq!(args.every, Some(60));
@@ -39,11 +42,17 @@ fn legacy_verbs_still_work() {
 #[test]
 fn commands_reach_the_same_attributes() {
     assert!(parse(&["sync"]).sync);
-    assert_eq!(parse(&["probe", "gpt-5"]).probe_model.as_deref(), Some("gpt-5"));
+    assert_eq!(
+        parse(&["probe", "gpt-5"]).probe_model.as_deref(),
+        Some("gpt-5")
+    );
     let args = parse(&["stats", "top", "5", "--sort", "tps"]);
     assert_eq!((args.top, args.sort.as_deref()), (Some(5), Some("tps")));
     let args = parse(&["agent", "install", "--every", "600"]);
-    assert_eq!((args.schedule.as_deref(), args.every), (Some("install"), Some(600)));
+    assert_eq!(
+        (args.schedule.as_deref(), args.every),
+        (Some("install"), Some(600))
+    );
     let args = parse(&["config", "settings", "backups_keep=5"]);
     assert_eq!(args.settings, Some(vec!["backups_keep=5".to_string()]));
     let args = parse(&["bench", "a", "b"]);
@@ -75,10 +84,7 @@ fn flags_work_on_both_sides_of_the_command() {
         parse(&["serve", "--base-url", "Y"]).base_url.as_deref(),
         Some("Y")
     );
-    assert_eq!(
-        parse(&["stats", "--source", "api"]).source.as_str(),
-        "api"
-    );
+    assert_eq!(parse(&["stats", "--source", "api"]).source.as_str(), "api");
 }
 
 #[test]
@@ -137,7 +143,14 @@ fn every_requires_daemon_or_schedule() {
     assert_invalid(&["--every", "60"]);
     let args = parse(&["--daemon", "--every", "60", "--probe-budget", "1"]);
     validate_args(&args).unwrap();
-    let args = parse(&["--schedule", "install", "--every", "300", "--probe-budget", "1"]);
+    let args = parse(&[
+        "--schedule",
+        "install",
+        "--every",
+        "300",
+        "--probe-budget",
+        "1",
+    ]);
     validate_args(&args).unwrap();
 }
 
@@ -165,7 +178,10 @@ fn command_scoped_conflicts() {
 #[test]
 fn prune_both_kinds_is_one_action() {
     let args = parse(&["config", "prune"]);
-    assert_eq!((args.prune_backups, args.prune_metrics), (Some(30), Some(90)));
+    assert_eq!(
+        (args.prune_backups, args.prune_metrics),
+        (Some(30), Some(90))
+    );
     validate_args(&args).unwrap();
 }
 
@@ -179,10 +195,7 @@ fn config_prune_split() {
 #[test]
 fn optional_config_missing_is_empty() {
     let tmp = tempfile::tempdir().unwrap();
-    let paths = AppPaths::new(
-        tmp.path().join("missing.jsonc"),
-        tmp.path().join("cache"),
-    );
+    let paths = AppPaths::new(tmp.path().join("missing.jsonc"), tmp.path().join("cache"));
     let (settings, models) = helpers::optional_config(&paths);
     assert!(settings.is_empty());
     assert!(models.is_empty());

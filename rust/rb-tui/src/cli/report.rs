@@ -21,12 +21,8 @@ pub fn dispatch(
     base: &str,
     key: Option<&str>,
 ) -> i32 {
-    let catalog_data = match catalog::fetch(
-        &args.source,
-        Some(base),
-        key,
-        helpers::ide_cache(args),
-    ) {
+    let catalog_data = match catalog::fetch(&args.source, Some(base), key, helpers::ide_cache(args))
+    {
         Ok(value) => value,
         Err(err) => return helpers::fail(paint, &format!("  каталог недоступен: {err}")),
     };
@@ -66,13 +62,26 @@ pub fn dispatch(
     }
 
     if args.sync {
-        return super::report_ops::run_sync(paint, paths, args, &live, &new, &gone, &meta, base, key);
+        return super::report_ops::run_sync(
+            paint, paths, args, &live, &new, &gone, &meta, base, key,
+        );
     }
 
     if args.report || args.test || !helpers::interactive() {
         return super::report_ops::run_report(
-            paint, paths, args, cfg_models, &live, &new, &gone, &appeared, &disappeared,
-            prev_date.as_deref(), &meta, base, key,
+            paint,
+            paths,
+            args,
+            cfg_models,
+            &live,
+            &new,
+            &gone,
+            &appeared,
+            &disappeared,
+            prev_date.as_deref(),
+            &meta,
+            base,
+            key,
         );
     }
 

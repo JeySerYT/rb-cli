@@ -64,10 +64,7 @@ pub fn config_backups(config: &Path) -> Vec<PathBuf> {
         .collect();
     names.sort();
     names.reverse();
-    names
-        .into_iter()
-        .map(|name| directory.join(name))
-        .collect()
+    names.into_iter().map(|name| directory.join(name)).collect()
 }
 
 fn file_label(path: &Path) -> String {
@@ -80,10 +77,7 @@ fn file_label(path: &Path) -> String {
 pub fn restore_config(config: &Path, dry_run: bool) -> (bool, String) {
     let backups = config_backups(config);
     let Some(newest) = backups.first() else {
-        return (
-            false,
-            format!("бэкапов для {} нет", config.display()),
-        );
+        return (false, format!("бэкапов для {} нет", config.display()));
     };
     let label = file_label(newest);
     if dry_run {
@@ -185,7 +179,13 @@ fn remove_path(path: &Path) -> bool {
     }
 }
 
-fn confirm(question: &str, yes: bool, out: &mut dyn Write, paint: &Paint, interactive: bool) -> bool {
+fn confirm(
+    question: &str,
+    yes: bool,
+    out: &mut dyn Write,
+    paint: &Paint,
+    interactive: bool,
+) -> bool {
     if yes {
         return true;
     }
@@ -238,7 +238,10 @@ pub fn run(
     say(
         out,
         &mut lines,
-        format!("  удаление rb-tui {}", paint.dim(&format!("v{}", version()))),
+        format!(
+            "  удаление rb-tui {}",
+            paint.dim(&format!("v{}", version()))
+        ),
     );
     say(out, &mut lines, "");
 
@@ -304,7 +307,13 @@ pub fn run(
     let interactive = options
         .interactive
         .unwrap_or_else(|| io::stdin().is_terminal());
-    if !confirm("удалить перечисленное?", options.yes, out, &paint, interactive) {
+    if !confirm(
+        "удалить перечисленное?",
+        options.yes,
+        out,
+        &paint,
+        interactive,
+    ) {
         say(out, &mut lines, "");
         say(out, &mut lines, paint.dim("  отменено, ничего не удалено"));
         return (lines, 0);
@@ -392,10 +401,7 @@ mod tests {
     use super::*;
 
     fn paths_in(directory: &Path) -> AppPaths {
-        AppPaths::new(
-            directory.join("opencode.json"),
-            directory.join("cache"),
-        )
+        AppPaths::new(directory.join("opencode.json"), directory.join("cache"))
     }
 
     fn write(path: &Path, text: &str) {
@@ -447,10 +453,7 @@ mod tests {
         let config = tmp.path().join("opencode.json");
         write(&config, "current");
         for (stamp, text) in [("20260101-000000", "old"), ("20260102-000000", "new")] {
-            write(
-                &tmp.path().join(format!("opencode.json.bak-{stamp}")),
-                text,
-            );
+            write(&tmp.path().join(format!("opencode.json.bak-{stamp}")), text);
         }
         let (ok, message) = restore_config(&config, false);
         assert!(ok);

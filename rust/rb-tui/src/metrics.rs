@@ -165,10 +165,7 @@ pub fn add_metric(
         }
     }
     if !fingerprint.is_empty() {
-        entry.insert(
-            "fp".to_string(),
-            Value::String(fingerprint.to_string()),
-        );
+        entry.insert("fp".to_string(), Value::String(fingerprint.to_string()));
         let previous = history.iter().rev().find_map(|item| {
             item.get("fp")
                 .and_then(Value::as_str)
@@ -313,9 +310,9 @@ pub fn prune_history(history_path: &Path, log_path: &Path, days: i64) -> (usize,
         if line.is_empty() {
             continue;
         }
-        let parsed = serde_json::from_str::<Value>(line).ok().and_then(|item| {
-            entry_ts(&item).and_then(parse_ts)
-        });
+        let parsed = serde_json::from_str::<Value>(line)
+            .ok()
+            .and_then(|item| entry_ts(&item).and_then(parse_ts));
         match parsed {
             Some(stamp) if stamp.timestamp() as f64 >= cutoff => kept.push(line.to_string()),
             _ => removed += 1,
@@ -377,10 +374,7 @@ pub fn model_status(metrics: &Metrics, model_id: &str) -> &'static str {
     } else {
         &history[..]
     };
-    let recent_ok = recent
-        .iter()
-        .filter(|item| status_of(item) == "OK")
-        .count();
+    let recent_ok = recent.iter().filter(|item| status_of(item) == "OK").count();
     let recent_rate = if recent.is_empty() {
         0.0
     } else {
@@ -401,9 +395,8 @@ pub fn weak_models(
     models: Option<&[String]>,
     include_unstable: bool,
 ) -> Vec<(String, String)> {
-    let wanted = |status: &str| -> bool {
-        status == "dead" || (include_unstable && status == "unstable")
-    };
+    let wanted =
+        |status: &str| -> bool { status == "dead" || (include_unstable && status == "unstable") };
     let mut found: Vec<(String, String)> = match models {
         Some(models) => models
             .iter()
@@ -457,10 +450,7 @@ pub fn avg_ttft(metrics: &Metrics, model_id: &str) -> Option<f64> {
     if values.is_empty() {
         return None;
     }
-    Some(round(
-        values.iter().sum::<f64>() / values.len() as f64,
-        3,
-    ))
+    Some(round(values.iter().sum::<f64>() / values.len() as f64, 3))
 }
 
 /// Среднее время до второго токена (только стриминговые замеры).
@@ -474,10 +464,7 @@ pub fn avg_tts(metrics: &Metrics, model_id: &str) -> Option<f64> {
     if values.is_empty() {
         return None;
     }
-    Some(round(
-        values.iter().sum::<f64>() / values.len() as f64,
-        3,
-    ))
+    Some(round(values.iter().sum::<f64>() / values.len() as f64, 3))
 }
 
 /// Средняя скорость генерации, токенов в секунду.
@@ -491,10 +478,7 @@ pub fn avg_tps(metrics: &Metrics, model_id: &str) -> Option<f64> {
     if values.is_empty() {
         return None;
     }
-    Some(round(
-        values.iter().sum::<f64>() / values.len() as f64,
-        1,
-    ))
+    Some(round(values.iter().sum::<f64>() / values.len() as f64, 1))
 }
 
 /// Процент успешных запросов.
@@ -739,10 +723,7 @@ pub fn find_anomalies_with(metrics: &Metrics, threshold: f64, min_delta: f64) ->
             let older = &tpss[..tpss.len() - 2];
             let avg_older = older.iter().sum::<f64>() / older.len() as f64;
             let avg_recent = recent.iter().sum::<f64>() / recent.len() as f64;
-            if avg_older > 0.0
-                && avg_recent < avg_older * 0.6
-                && avg_older - avg_recent >= 1.0
-            {
+            if avg_older > 0.0 && avg_recent < avg_older * 0.6 && avg_older - avg_recent >= 1.0 {
                 anomalies.push(json!({
                     "model": mid,
                     "type": "tps_drop",
@@ -868,10 +849,7 @@ pub fn health_score(metrics: &Metrics) -> i64 {
     if metrics.is_empty() {
         return 50;
     }
-    let total: f64 = metrics
-        .keys()
-        .map(|mid| model_health(metrics, mid))
-        .sum();
+    let total: f64 = metrics.keys().map(|mid| model_health(metrics, mid)).sum();
     (total / metrics.len() as f64).round() as i64
 }
 
@@ -1039,14 +1017,7 @@ mod tests {
     fn trims_history_to_latest() {
         let mut data = Metrics::new();
         for index in 0..(MAX_HISTORY + 5) {
-            add(
-                &mut data,
-                "m",
-                "OK",
-                Some(index as f64),
-                Some(1.0),
-                3,
-            );
+            add(&mut data, "m", "OK", Some(index as f64), Some(1.0), 3);
         }
         assert_eq!(data["m"].len(), MAX_HISTORY);
         assert_eq!(data["m"][0]["ttft"], 5.0);
@@ -1069,14 +1040,18 @@ mod tests {
             add(&mut data, "m", "OK", Some(1.0), Some(1.0), 3);
         }
         assert_eq!(model_status(&data, "m"), "stable");
-        let dead = [
-            ("m".to_string(), vec![entry_with(&[("status", json!("ERR"))]); 3]),
-        ]
+        let dead = [(
+            "m".to_string(),
+            vec![entry_with(&[("status", json!("ERR"))]); 3],
+        )]
         .into_iter()
         .collect();
         assert_eq!(model_status(&dead, "m"), "dead");
         let mut mixed = Metrics::new();
-        mixed.insert("m".to_string(), vec![ok_entry(), entry_with(&[("status", json!("ERR"))])]);
+        mixed.insert(
+            "m".to_string(),
+            vec![ok_entry(), entry_with(&[("status", json!("ERR"))])],
+        );
         assert_eq!(model_status(&mixed, "m"), "unstable");
     }
 
@@ -1144,28 +1119,8 @@ mod tests {
     #[test]
     fn fingerprint_change_is_marked() {
         let mut data = Metrics::new();
-        add_metric(
-            &mut data,
-            "m",
-            "OK",
-            Some(1.0),
-            Some(1.0),
-            3,
-            "a",
-            "",
-            None,
-        );
-        add_metric(
-            &mut data,
-            "m",
-            "OK",
-            Some(1.0),
-            Some(1.0),
-            3,
-            "b",
-            "",
-            None,
-        );
+        add_metric(&mut data, "m", "OK", Some(1.0), Some(1.0), 3, "a", "", None);
+        add_metric(&mut data, "m", "OK", Some(1.0), Some(1.0), 3, "b", "", None);
         assert_eq!(data["m"][1]["fp_changed"]["from"], "a");
         assert_eq!(data["m"][1]["fp_changed"]["to"], "b");
     }
@@ -1240,12 +1195,9 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         fs::write(&log, text + "\n").unwrap();
-        let data: Metrics = [(
-            "m".to_string(),
-            vec![lines[0].clone(), lines[2].clone()],
-        )]
-        .into_iter()
-        .collect();
+        let data: Metrics = [("m".to_string(), vec![lines[0].clone(), lines[2].clone()])]
+            .into_iter()
+            .collect();
         save_metrics(&hot, &data).unwrap();
         let (kept, removed) = prune_history(&hot, &log, 1);
         assert_eq!((kept, removed), (1, 2));
@@ -1331,10 +1283,7 @@ mod tests {
         let mut data = Metrics::new();
         data.insert(
             "b-dead".to_string(),
-            vec![
-                entry_with(&[("status", json!("ERR")), ("ts", json!(now))]);
-                3
-            ],
+            vec![entry_with(&[("status", json!("ERR")), ("ts", json!(now))]); 3],
         );
         data.insert(
             "a-unstable".to_string(),

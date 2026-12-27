@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::helpers::{self, print_block};
 use super::parser::Args;
+use crate::agent;
 use crate::alerts;
 use crate::app::AppPaths;
 use crate::commands;
@@ -16,7 +17,6 @@ use crate::settings::Settings;
 use crate::telemetry;
 use crate::update;
 use crate::utils::{self, Paint};
-use crate::agent;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
