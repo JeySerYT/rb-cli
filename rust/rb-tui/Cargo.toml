@@ -18,7 +18,6 @@ path = "src/main.rs"
 [dependencies]
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-clap = { version = "4", features = ["derive", "wrap_help"] }
 crossterm = "0.28"
 flate2 = "1"
 rand = "0.8"
@@ -29,7 +28,6 @@ sha2 = "0.10"
 tar = "0.4"
 tiny_http = "0.12"
 ureq = { version = "2.12", features = ["json"] }
-urlencoding = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]

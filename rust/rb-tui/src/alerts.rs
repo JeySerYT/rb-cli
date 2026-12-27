@@ -213,6 +213,7 @@ if ($after -gt $before) { 'RB_TUI_TOAST=DELIVERED' }\n\
 else { 'RB_TUI_TOAST=DROPPED' }\n\
 } catch { 'RB_TUI_TOAST=ERROR ' + $_.Exception.Message }\n";
 
+#[cfg(windows)]
 const NOTIFY_OFF_KEYS: [(&str, &str); 2] = [
     (
         r"Software\Microsoft\Windows\CurrentVersion\PushNotifications",
