@@ -1,9 +1,9 @@
 from rb_tui import api
 from rb_tui import cli, commands
-from rb_tui import commands
 from rb_tui import debug
 from rb_tui import textfit
 from rb_tui import update
+from rb_tui import utils
 from rb_tui.probe import ProbeThrottled
 from scripts import release_notes
 from unittest import mock
@@ -50,10 +50,6 @@ class TextFitTest(unittest.TestCase):
         self.assertEqual(textfit._python_width("\x1b[1mab\x1b[0m"), 2)
         self.assertEqual(textfit._python_truncate("abcdef", 4), "abc…")
         self.assertEqual(textfit._python_pad("a", 3), "a  ")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DebugLogTest(unittest.TestCase):
@@ -134,10 +130,6 @@ class DebugEnabledTest(unittest.TestCase):
     def test_forced_off(self):
         with mock.patch.dict(os.environ, {"RB_TUI_NO_DEBUG": "1"}):
             self.assertFalse(debug._enabled())
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class VersionTest(unittest.TestCase):
@@ -373,6 +365,41 @@ class WindowsReplaceTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
+    def test_stop_agents_kills_agent_run_processes(self):
+        target = os.path.join(self.tmp.name, "rb-tui.exe")
+        with mock.patch.object(update, "_running_agents",
+                               side_effect=[[101, 202], []]) as running, \
+                mock.patch.object(update.subprocess, "run") as run, \
+                mock.patch.object(update.time, "sleep"):
+            self.assertTrue(update._stop_agents(target, progress=lambda _m: None))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0][0][0],
+                         ["taskkill", "/f", "/pid", "101"])
+        self.assertEqual(run.call_args_list[1][0][0],
+                         ["taskkill", "/f", "/pid", "202"])
+        self.assertEqual(running.call_count, 2)
+
+    def test_stop_agents_fails_when_agent_survives(self):
+        target = os.path.join(self.tmp.name, "rb-tui.exe")
+        with mock.patch.object(update, "_running_agents",
+                               side_effect=[[101], [101]]), \
+                mock.patch.object(update.subprocess, "run"), \
+                mock.patch.object(update.time, "sleep"):
+            with self.assertRaises(update.UpdateError):
+                update._stop_agents(target, progress=lambda _m: None)
+
+    def test_running_agents_filters_agent_run_only(self):
+        target = os.path.join(self.tmp.name, "rb-tui.exe")
+        script_result = mock.Mock(stdout="101\nabc\n202\n", stderr="")
+        with mock.patch.object(update.shutil, "which", return_value="powershell"), \
+                mock.patch.object(update.subprocess, "run",
+                                  return_value=script_result) as run, \
+                mock.patch.object(update.os, "getpid", return_value=202):
+            pids = update._running_agents(target)
+        self.assertEqual(pids, [101])
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["RB_TUI_UPDATE_TARGET"], target)
+
     def test_schedule_writes_move_script_and_launches_it(self):
         staged = os.path.join(self.tmp.name, ".rb-tui-new-x")
         target = os.path.join(self.tmp.name, "rb-tui.exe")
@@ -386,8 +413,32 @@ class WindowsReplaceTest(unittest.TestCase):
             body = f.read()
         self.assertIn('move /Y "%src%" "%dst%"', body)
         self.assertIn(":retry", body)
+        self.assertIn('set "log=%~3"', body)
+        self.assertIn('%log%', body)
+        self.assertIn("if %tries% geq 10 goto failed", body)
+        self.assertTrue(body.isascii())
         popen.assert_called_once()
-        self.assertEqual(popen.call_args[0][0][-2:], [staged, target])
+        log = os.path.join(self.tmp.name, "rb-tui-update.log")
+        self.assertEqual(popen.call_args[0][0][-3:], [staged, target, log])
+
+    def test_schedule_survives_non_ascii_temp_dir(self):
+        # Раньше путь к логу зашивался в .cmd строкой в ASCII-файле:
+        # кириллица в %TEMP% роняла update на кодировке.
+        tmp = os.path.join(self.tmp.name, "пользователь")
+        os.makedirs(tmp)
+        staged = os.path.join(tmp, ".rb-tui-new-x")
+        target = os.path.join(tmp, "rb-tui.exe")
+        with mock.patch.object(update.tempfile, "gettempdir",
+                               return_value=tmp), \
+                mock.patch.object(update.subprocess, "Popen") as popen:
+            update._schedule_windows_replace(staged, target)
+        script = os.path.join(tmp, f"rb-tui-update-{os.getpid()}.cmd")
+        with open(script, encoding="ascii") as f:
+            body = f.read()
+        self.assertIn('%log%', body)
+        popen.assert_called_once()
+        log = os.path.join(tmp, "rb-tui-update.log")
+        self.assertEqual(popen.call_args[0][0][-3:], [staged, target, log])
 
     def test_install_uses_helper_on_windows(self):
         target = os.path.join(self.tmp.name, "rb-tui.exe")
@@ -401,10 +452,12 @@ class WindowsReplaceTest(unittest.TestCase):
         with mock.patch.object(update.sys, "platform", "win32"), \
                 mock.patch.object(update.subprocess, "run",
                                   return_value=run_result), \
+                mock.patch.object(update, "_stop_agents") as stop, \
                 mock.patch.object(update, "_schedule_windows_replace") as helper, \
                 mock.patch.object(update.os, "replace") as replace:
             update._install(temp_binary, target)
 
+        stop.assert_called_once_with(target)
         helper.assert_called_once()
         replace.assert_not_called()
         staged = helper.call_args[0][0]
@@ -546,10 +599,6 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(buf.getvalue(), "")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 TEXT = """# Changelog
 
 ## 0.5.0-beta.2 (2026-11-22)
@@ -583,10 +632,6 @@ class ReleaseNotesExtractTest(unittest.TestCase):
 
     def test_does_not_match_prefix(self):
         self.assertEqual(release_notes.extract(TEXT, "v0.5.0-beta"), "")
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CaBundleTest(unittest.TestCase):
@@ -641,6 +686,47 @@ class HttpJsonTest(unittest.TestCase):
     def test_rejects_file_scheme(self):
         with self.assertRaises(ValueError):
             api.http_json("file:///etc/passwd", "key")
+
+    def test_sends_user_agent_not_python_urllib(self):
+        from unittest import mock
+        captured = {}
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"data": []}'
+
+        def fake_urlopen(req, timeout=25):
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            return FakeResponse()
+
+        with mock.patch.object(api.urllib.request, "urlopen", fake_urlopen):
+            api.http_json("https://x/v1/models", "key")
+        self.assertTrue(captured["headers"]["user-agent"].startswith("rb-tui/"))
+
+
+class KeyFileTest(unittest.TestCase):
+    def test_unreadable_key_reference_returns_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key")
+            with open(path, "wb") as f:
+                f.write(b"\xff\xfe\x00")
+            with mock.patch.object(api.debug, "warn") as warn:
+                self.assertIsNone(api.api_key({"apiKey": f"{{file:{path}}}"}))
+            warn.assert_called_once()
+
+    def test_stored_key_ignores_binary_garbage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "key")
+            with open(path, "wb") as f:
+                f.write(b"\xff\xfe\x00")
+            with mock.patch.object(utils, "stored_key_file", return_value=path):
+                self.assertIsNone(utils.load_stored_key())
 
 
 class FetchCatalogTest(unittest.TestCase):

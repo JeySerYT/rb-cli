@@ -1,6 +1,6 @@
 from contextlib import redirect_stdout
 from http.server import HTTPServer
-from rb_tui import console
+from rb_tui import console, utils
 from rb_tui import dashboard, metrics
 from rb_tui import export
 from rb_tui import render
@@ -184,6 +184,22 @@ class DashboardHttpTest(unittest.TestCase):
         s.close()
         self.assertEqual(data.split(b"\r\n")[0], b"HTTP/1.0 400 Bad Request")
 
+    def test_accepts_ipv6_host_header(self):
+        self.server.allowed_hosts = {"127.0.0.1", "localhost", "::1"}
+        self.addCleanup(setattr, self.server, "allowed_hosts", None)
+        import socket
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        host = f"Host: [::1]:{self.port}\r\nConnection: close\r\n\r\n"
+        s.sendall(f"GET /health HTTP/1.1\r\n{host}".encode())
+        data = b""
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+        s.close()
+        self.assertEqual(data.split(b"\r\n")[0], b"HTTP/1.0 200 OK")
+
     def test_api_view_has_owner_tag_and_error_fields(self):
         status, _, body = self.get("/api/view")
         self.assertEqual(status, 200)
@@ -209,10 +225,6 @@ class DashboardHttpTest(unittest.TestCase):
         status, _, body = self.get("/")
         self.assertEqual(status, 200)
         self.assertIn('id="drawer"', body)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 def sample_metrics():
@@ -292,10 +304,6 @@ class RenderHtmlTest(unittest.TestCase):
         self.assertIn("bad\\u003c/script", html)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RenderMenuTest(unittest.TestCase):
     def test_groups_keys_and_hint(self):
         out = io.StringIO()
@@ -339,11 +347,11 @@ class ClockTest(unittest.TestCase):
 
 class AgeTextTest(unittest.TestCase):
     def test_units(self):
-        self.assertEqual(render._age_text(None), "")
-        self.assertEqual(render._age_text(30), "30 с назад")
-        self.assertEqual(render._age_text(120), "2 мин назад")
-        self.assertEqual(render._age_text(7200), "2 ч назад")
-        self.assertEqual(render._age_text(172800), "2 дн назад")
+        self.assertEqual(utils.age_text(None), "")
+        self.assertEqual(utils.age_text(30), "30 с назад")
+        self.assertEqual(utils.age_text(120), "2 мин назад")
+        self.assertEqual(utils.age_text(7200), "2 ч назад")
+        self.assertEqual(utils.age_text(172800), "2 дн назад")
 
 
 class ReportSourceTest(unittest.TestCase):
@@ -410,10 +418,6 @@ class WaitTest(unittest.TestCase):
         with mock.patch("builtins.input") as read:
             console.wait_before_exit()
         read.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 SAMPLE = {

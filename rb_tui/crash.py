@@ -17,18 +17,6 @@ KEEP_REPORTS = 3
 MAX_URL = 7000
 REPORT_PREFIX = "crash-"
 
-_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_SECRET_PATTERNS = (
-    (re.compile(r"(?i)(api[_-]?key\"?\s*[:=]\s*\"?)([^\s\"',}]+)"), r"\1<скрыто>"),
-    (re.compile(r"(?i)(bearer\s+)([A-Za-z0-9._\-]{8,})"), r"\1<скрыто>"),
-    (re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"), "sk-<скрыто>"),
-    (re.compile(r"(?i)https?://[^\s\"'<>]*(?:token|secret|webhook)[^\s\"'<>]*"),
-     "<ссылка с секретом скрыта>"),
-    # У Slack токен лежит в пути, но в URL нет слов token/secret/webhook.
-    (re.compile(r"(?i)https?://[^\s\"'<>]*(?:hooks\.slack\.com|api\.telegram\.org/bot)[^\s\"'<>]*"),
-     "<ссылка с секретом скрыта>"),
-)
-
 _installed = False
 
 
@@ -40,13 +28,7 @@ def repo():
 
 def sanitize(text):
     """Убрать ANSI-коды, ключи, токены и домашний путь из отчёта."""
-    value = _ANSI.sub("", str(text or ""))
-    for pattern, replacement in _SECRET_PATTERNS:
-        value = pattern.sub(replacement, value)
-    home = os.path.expanduser("~")
-    if home and home != "/":
-        value = value.replace(home, "~")
-    return value
+    return debug.clean(text or "")
 
 
 def _short(value, limit=200):

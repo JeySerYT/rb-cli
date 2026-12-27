@@ -183,6 +183,7 @@ def run(*, base, key, live, new, gone, prev_date, appeared, disappeared,
                     print(y("  нет результатов для таблицы"))
 
         elif choice == "4" and (last_results or new or gone):
+            lines = []
             ts = datetime.now().strftime("%d.%m.%Y %H:%M")
             if last_results:
                 oks = [m for m, s, *_ in last_results if s == "OK"]

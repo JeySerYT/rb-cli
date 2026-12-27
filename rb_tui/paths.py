@@ -4,7 +4,7 @@ import sys
 APP = "opencode"
 CACHE_NAME = "reformboss-tui"
 WINDOWS_CACHE_NAME = "rb-tui"
-# .jsonc importantнее .json: OpenCode загружает его вторым.
+# .jsonc важнее .json: OpenCode загружает его вторым.
 CONFIG_NAMES = ("opencode.jsonc", "opencode.json")
 PROVIDER = "reformboss"
 

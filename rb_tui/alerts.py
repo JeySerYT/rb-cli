@@ -7,7 +7,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
-from rb_tui import debug
+from rb_tui import __version__, debug
 from rb_tui.metrics import (
     load_metrics, model_status, find_anomalies, health_score,
 )
@@ -15,6 +15,8 @@ from rb_tui.utils import CACHE, atomic_write, check_url
 
 ALERTS_STATE = os.path.join(CACHE, "alerts-state.json")
 DEDUP_HOURS = 12
+MAX_DIGEST_LINES = 8
+NEW_MODEL_DEDUP_HOURS = 7 * 24
 
 
 def _run(cmd, timeout=5, env=None):
@@ -66,7 +68,8 @@ _TOAST_SCRIPT = (
     "$title = [System.Security.SecurityElement]::Escape($env:RB_TUI_NOTIFY_TITLE)\n"
     "$text = [System.Security.SecurityElement]::Escape($env:RB_TUI_NOTIFY_MESSAGE)\n"
     "$xml.LoadXml('<toast><visual><binding template=\"ToastText02\"><text id=\"1\">' + "
-    "$title + '</text><text id=\"2\">' + $text + '</text></binding></visual></toast>')\n"
+    "$title + '</text><text id=\"2\">' + $text + '</text></binding></visual>' + "
+    "$env:RB_TUI_NOTIFY_AUDIO + '</toast>')\n"
     "$toast = New-Object Windows.UI.Notifications.ToastNotification $xml\n"
     "$manager = [Windows.UI.Notifications.ToastNotificationManager]\n"
     "$before = 0\n"
@@ -108,7 +111,13 @@ def windows_notifications_disabled():
     return False
 
 
-def _windows_report(title, message, urgency):
+def notify_sound_enabled():
+    """Звук тоста выключен по умолчанию: пачка алертов не должна звенеть."""
+    value = (os.environ.get("RB_TUI_NOTIFY_SOUND") or "").strip().lower()
+    return value in ("1", "true", "yes", "on")
+
+
+def _notify_windows_report(title, message, urgency):
     """Показать тост и проверить, что Windows его действительно принял."""
     exe = shutil.which("powershell") or shutil.which("pwsh")
     if not exe:
@@ -120,6 +129,9 @@ def _windows_report(title, message, urgency):
     env = dict(os.environ)
     env["RB_TUI_NOTIFY_TITLE"] = title
     env["RB_TUI_NOTIFY_MESSAGE"] = message
+    env["RB_TUI_NOTIFY_AUDIO"] = (
+        "" if notify_sound_enabled() else '<audio silent="true"/>'
+    )
     ok, out = _run_capture(
         [exe, "-NoProfile", "-NonInteractive", "-Command", _TOAST_SCRIPT],
         timeout=10, env=env,
@@ -132,14 +144,6 @@ def _windows_report(title, message, urgency):
                 "detail": detail[0] if detail else "ошибка PowerShell"}
     return {"ok": False, "channel": "none",
             "detail": "Windows не подтвердил показ тоста"}
-
-
-def _notify_windows(title, message, urgency):
-    return _windows_report(title, message, urgency)["ok"]
-
-
-def _notify_windows_report(title, message, urgency):
-    return _windows_report(title, message, urgency)
 
 
 def desktop_notify_report(title, message, urgency="normal", system=None):
@@ -196,27 +200,47 @@ def test_notify():
     )
 
 
+def _digest(title, lines, urgency="normal"):
+    """Один тост на пачку событий: тело не должно быть длиннее экрана."""
+    lines = list(lines)
+    if not lines:
+        return False
+    if len(lines) > MAX_DIGEST_LINES:
+        hidden = len(lines) - MAX_DIGEST_LINES + 1
+        lines = lines[:MAX_DIGEST_LINES - 1] + [f"... и ещё {hidden}"]
+    return desktop_notify(title, "\n".join(lines), urgency=urgency)
+
+
+def _fresh_models(new_models):
+    """Новые модели, о которых ещё не уведомляли.
+
+    Без этого неудачная правка конфига повторяла бы один и тот же тост
+    каждые пять минут. Метка ставится только после показа тоста.
+    """
+    fresh = []
+    seen = set()
+    for mid in new_models:
+        key = f"new:{mid}"
+        if key in seen:
+            continue
+        if _notify_allowed(key, NEW_MODEL_DEDUP_HOURS):
+            fresh.append(mid)
+            seen.add(key)
+    return fresh
+
+
 def notify_new_models(new_models):
-    """Уведомить о появлении новых моделей."""
-    if not new_models:
-        return
-    msg = "\n".join(f"  + {m}" for m in new_models[:10])
-    if len(new_models) > 10:
-        msg += f"\n  ... и ещё {len(new_models) - 10}"
-    desktop_notify(
-        f"ReformBoss: {len(new_models)} новых моделей",
-        msg,
-        urgency="normal",
+    """Уведомить о появлении новых моделей одним тостом."""
+    fresh = _fresh_models(new_models)
+    if not fresh:
+        return False
+    ok = _digest(
+        f"ReformBoss: новых моделей {len(fresh)}",
+        [f"+ {m}" for m in fresh],
     )
-
-
-def notify_dead_model(model_id):
-    """Уведомить, что модель стала dead."""
-    desktop_notify(
-        f"⚠ ReformBoss: {model_id} недоступна",
-        "Модель перестала отвечать. Проверь статус: rb-tui stats info " + model_id,
-        urgency="critical",
-    )
+    if ok:
+        _mark_notified([f"new:{m}" for m in fresh])
+    return ok
 
 
 def _load_alerted():
@@ -235,32 +259,52 @@ def _save_alerted(data):
     atomic_write(ALERTS_STATE, json.dumps(data, ensure_ascii=False, indent=2))
 
 
-def _should_notify(key, hours=DEDUP_HOURS):
-    """Не повторять один и тот же алерт чаще, чем раз в N часов."""
+def _notify_allowed(key, hours=DEDUP_HOURS):
+    """Пора ли уведомлять по ключу (без записи отметки)."""
+    now = time.time()
+    data = _load_alerted()
+    cutoff = now - 30 * 86400
+    last = data.get(key, 0)
+    if not isinstance(last, (int, float)) or last < cutoff:
+        last = 0
+    return now - last >= hours * 3600
+
+
+def _mark_notified(keys):
+    """Запомнить показанные уведомления: только после успешного тоста."""
+    keys = list(dict.fromkeys(keys))
+    if not keys:
+        return
     now = time.time()
     data = _load_alerted()
     cutoff = now - 30 * 86400
     data = {k: v for k, v in data.items()
             if isinstance(v, (int, float)) and v >= cutoff}
-    last = data.get(key, 0)
-    if now - last < hours * 3600:
-        _save_alerted(data)
-        return False
-    data[key] = now
+    for key in keys:
+        data[key] = now
     _save_alerted(data)
+
+
+def _should_notify(key, hours=DEDUP_HOURS):
+    """Не повторять один и тот же алерт чаще, чем раз в N часов."""
+    if not _notify_allowed(key, hours):
+        return False
+    _mark_notified([key])
     return True
 
 
-def notify_stable_to_dead(metrics):
-    """Если stable-модель стала dead – уведомить (не чаще раза в сутки)."""
+def _dead_models(metrics):
+    """Stable-модели, которые недавно перестали отвечать."""
+    dead = []
     for mid in metrics:
         if model_status(metrics, mid) != "dead":
             continue
         hist = metrics[mid]
         ok_old = sum(1 for h in hist[:-5] if h["status"] == "OK") if len(hist) > 5 else 0
         ok_recent = sum(1 for h in hist[-5:] if h["status"] == "OK") if hist else 0
-        if ok_old > 3 and ok_recent == 0 and _should_notify(f"dead:{mid}", 24):
-            notify_dead_model(mid)
+        if ok_old > 3 and ok_recent == 0 and _notify_allowed(f"dead:{mid}", 24):
+            dead.append(mid)
+    return dead
 
 
 def _anomaly_key(a):
@@ -269,43 +313,98 @@ def _anomaly_key(a):
     return f"{a['type']}:{a['model']}"
 
 
+def _anomaly_events(metrics, dedup_hours=DEDUP_HOURS):
+    """Строки для тоста и признак критичности, без повторов."""
+    events = []
+    seen = set()
+    for a in find_anomalies(metrics):
+        key = _anomaly_key(a)
+        if key in seen or not _notify_allowed(key, dedup_hours):
+            continue
+        seen.add(key)
+        if a["type"] == "ttft_spike":
+            line = (f"{a['model']}: TTFT вырос {a['ratio']}x "
+                    f"({a['avg_older']}s → {a['avg_recent']}s)")
+            critical = True
+        elif a["type"] == "tts_spike":
+            line = (f"{a['model']}: TTS вырос {a['ratio']}x "
+                    f"({a['avg_older']}s → {a['avg_recent']}s)")
+            critical = False
+        elif a["type"] == "tps_drop":
+            line = (f"{a['model']}: TPS упал {a['ratio']}x "
+                    f"({a['avg_older']} → {a['avg_recent']} tok/s)")
+            critical = True
+        elif a["type"] == "success_drop":
+            line = (f"{a['model']}: Success rate упал "
+                    f"({a['older_rate'] * 100}% → {a['recent_rate'] * 100}%)")
+            critical = False
+        elif a["type"] == "fingerprint_change":
+            line = (f"{a['model']}: сменился fingerprint "
+                    f"{a['from']} → {a['to']}")
+            critical = True
+        else:
+            continue
+        events.append((key, line, critical))
+    return events
+
+
 def notify_anomalies(metrics=None, dedup_hours=DEDUP_HOURS):
-    """Уведомить об аномалиях, не повторяя одно и то же каждый --sync."""
+    """Сводка аномалий одним тостом, без повторов каждый запуск."""
     if metrics is None:
         metrics = load_metrics()
-    for a in find_anomalies(metrics):
-        if not _should_notify(_anomaly_key(a), dedup_hours):
-            continue
-        if a["type"] == "ttft_spike":
-            desktop_notify(
-                f"⚠ ReformBoss: {a['model']}",
-                f"TTFT вырос {a['ratio']}x ({a['avg_older']}s → {a['avg_recent']}s)",
-                urgency="critical",
-            )
-        elif a["type"] == "tts_spike":
-            desktop_notify(
-                f"⚠ ReformBoss: {a['model']}",
-                f"TTS вырос {a['ratio']}x ({a['avg_older']}s → {a['avg_recent']}s)",
-                urgency="normal",
-            )
-        elif a["type"] == "tps_drop":
-            desktop_notify(
-                f"⚠ ReformBoss: {a['model']}",
-                f"TPS упал {a['ratio']}x ({a['avg_older']} → {a['avg_recent']} tok/s)",
-                urgency="critical",
-            )
-        elif a["type"] == "success_drop":
-            desktop_notify(
-                f"⚠ ReformBoss: {a['model']}",
-                f"Success rate упал ({a['older_rate'] * 100}% → {a['recent_rate'] * 100}%)",
-                urgency="normal",
-            )
-        elif a["type"] == "fingerprint_change":
-            desktop_notify(
-                f"⚠ ReformBoss: {a['model']} подменили?",
-                f"Сменился fingerprint: {a['from']} → {a['to']}",
-                urgency="critical",
-            )
+    events = _anomaly_events(metrics, dedup_hours)
+    if not events:
+        return False
+    critical = any(flag for _key, _line, flag in events)
+    ok = _digest(
+        f"ReformBoss: аномалий {len(events)}",
+        [line for _key, line, _flag in events],
+        urgency="critical" if critical else "normal",
+    )
+    if ok:
+        _mark_notified([key for key, _line, _flag in events])
+    return ok
+
+
+def notify_changes(new_models=(), metrics=None):
+    """Один тост на весь цикл sync: новые, умершие и аномалии сразу.
+
+    Раньше каждый тип события показывался отдельным тостом, и Windows играл
+    звук несколько раз подряд.
+    """
+    lines = []
+    keys = []
+    fresh = _fresh_models(new_models)
+    if fresh:
+        keys.extend(f"new:{m}" for m in fresh)
+        shown = fresh[:5]
+        lines.extend(f"+ {m}" for m in shown)
+        if len(fresh) > len(shown):
+            lines.append(f"+ ещё {len(fresh) - len(shown)} новых")
+
+    critical = False
+    if metrics:
+        dead = _dead_models(metrics)
+        if dead:
+            keys.extend(f"dead:{mid}" for mid in dead)
+            critical = True
+            lines.extend(f"✕ {mid}: перестала отвечать" for mid in dead)
+        events = _anomaly_events(metrics)
+        if events:
+            keys.extend(key for key, _line, _flag in events)
+            critical = critical or any(flag for _key, _line, flag in events)
+            lines.extend(line for _key, line, _flag in events)
+
+    if not lines:
+        return False
+    ok = _digest(
+        f"ReformBoss: событий {len(lines)}",
+        lines,
+        urgency="critical" if critical else "normal",
+    )
+    if ok:
+        _mark_notified(keys)
+    return ok
 
 
 WEBHOOK_DOMAINS = (
@@ -344,6 +443,7 @@ def send_webhook(url, payload, retries=2):
     for attempt in range(retries + 1):
         req = urllib.request.Request(url, data=data, headers={
             "Content-Type": "application/json",
+            "User-Agent": f"rb-tui/{__version__}",
         })
         try:
             # Схема проверена check_url в начале функции.

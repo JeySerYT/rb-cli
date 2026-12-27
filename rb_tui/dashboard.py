@@ -15,7 +15,7 @@ from rb_tui.metrics import (
 )
 from rb_tui.export import export_csv, export_json
 from rb_tui.sync import load_catalog_owned
-from rb_tui.utils import CACHE, atomic_write, load_tags, y
+from rb_tui.utils import CACHE, atomic_write, dim, load_tags, y
 
 STARTED_AT = time.time()
 
@@ -45,8 +45,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         allowed = getattr(self.server, "allowed_hosts", None)
         if allowed is not None:
-            raw_host = self.headers.get("Host") or ""
-            host = raw_host.rsplit(":", 1)[0].strip("[]").lower()
+            raw_host = (self.headers.get("Host") or "").strip()
+            if raw_host.startswith("[") and "]" in raw_host:
+                host = raw_host[1:raw_host.index("]")].lower()
+            else:
+                host = raw_host.rsplit(":", 1)[0].strip("[]").lower()
             if host not in allowed:
                 self._send_json({"error": "forbidden host"}, code=400)
                 return
@@ -995,7 +998,3 @@ def serve(host=DEFAULT_HOST, port=DEFAULT_PORT):
     finally:
         _state_clear()
         server.server_close()
-
-
-def dim(t):
-    return f"\033[2m{t}\033[0m"

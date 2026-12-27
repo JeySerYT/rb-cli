@@ -1,7 +1,6 @@
 from datetime import datetime
 from rb_tui import alerts, metrics
 from rb_tui import guard
-from rb_tui import metrics
 from rb_tui import probe
 from rb_tui import settings, telemetry
 from unittest import mock
@@ -163,6 +162,17 @@ class ProbeWithMetricsTest(unittest.TestCase):
         self.assertEqual(result[0], "OK")
         self.assertEqual(once.call_count, 2)
 
+    def test_retries_network_error_after_client_side_failure(self):
+        sequence = [
+            ("NO", None, None, 0.1, 0, "", "URLError: timed out"),
+            OK,
+        ]
+        with mock.patch.object(probe, "_probe_once", side_effect=sequence) as once, \
+                mock.patch.object(probe.time, "sleep", lambda *_: None):
+            result = probe.probe_with_metrics("x", "k", "m", retries=1)
+        self.assertEqual(result[0], "OK")
+        self.assertEqual(once.call_count, 2)
+
     def test_does_not_retry_protection(self):
         with mock.patch.object(
             probe, "_probe_once",
@@ -244,6 +254,112 @@ class ReadStreamTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.stream_request("file:///etc", "k", "m", "go")
 
+    def test_reasoning_only_stream_is_not_ok(self):
+        class FakeResponse:
+            headers = {"Content-Type": "text/event-stream"}
+
+            def __iter__(self):
+                for delta in ({"reasoning_content": "думаю"},
+                              {"reasoning": "ещё думаю"}):
+                    event = {"choices": [{"delta": delta}]}
+                    yield ("data: " + json.dumps(event) + "\n").encode()
+                yield b"data: [DONE]\n"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               return_value=FakeResponse()):
+            result = probe.stream_request("http://x", "k", "m", "go")
+        self.assertEqual(result["status"], "NO")
+        self.assertEqual(result["msg"], probe.REASONING_ONLY_MSG)
+        self.assertEqual(probe.weird_reason(result["status"], result["msg"]),
+                         probe.REASONING_ONLY_MSG)
+
+    def test_http_error_with_string_error_keeps_text(self):
+        error = urllib.error.HTTPError(
+            "http://x", 400, "Bad Request", {},
+            io.BytesIO(b'{"error":"upstream_model_unavailable"}'),
+        )
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               side_effect=error):
+            result = probe.stream_request("http://x", "k", "m", "go")
+        self.assertEqual(result["status"], "ERR")
+        self.assertEqual(result["msg"], "upstream_model_unavailable")
+        error.close()
+
+    def test_network_error_keeps_reason(self):
+        failure = urllib.error.URLError("name resolution failed")
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               side_effect=failure):
+            result = probe.stream_request("http://x", "k", "m", "go")
+        self.assertEqual(result["status"], "NO")
+        self.assertIn("URLError", result["msg"])
+        self.assertIn("name resolution failed", result["msg"])
+
+    def test_reasoning_only_json_is_not_ok(self):
+        class FakeResponse:
+            headers = {"Content-Type": "application/json"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                message = {"content": "", "reasoning": "подумал и молчу"}
+                return json.dumps({"choices": [{"message": message}]}).encode()
+
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               return_value=FakeResponse()):
+            result = probe.stream_request("http://x", "k", "m", "go",
+                                          stream=False)
+        self.assertEqual(result["status"], "NO")
+        self.assertEqual(result["msg"], probe.REASONING_ONLY_MSG)
+
+    def test_empty_json_content_is_not_ok(self):
+        class FakeResponse:
+            headers = {"Content-Type": "application/json"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"choices":[{"message":{"content":"  "}}]}'
+
+        with mock.patch.object(probe.urllib.request, "urlopen",
+                               return_value=FakeResponse()):
+            result = probe.stream_request("http://x", "k", "m", "go",
+                                          stream=False)
+        self.assertEqual(result["status"], "NO")
+        self.assertEqual(result["msg"], probe.EMPTY_ANSWER_MSG)
+
+    def test_upstream_down_error_is_weird(self):
+        self.assertIn("апстрима", probe.weird_reason(
+            "ERR", "upstream_model_unavailable"))
+        self.assertTrue(probe.weird_reason("ERR", "do_request_failed"))
+        self.assertEqual(probe.weird_reason("OK", ""), "")
+        self.assertEqual(probe.weird_reason("ERR", "no_channel_for_model"), "")
+
+    def test_read_stream_counts_reasoning_without_content(self):
+        lines = [
+            b'data: {"choices":[{"delta":{"reasoning_content":"hmm"}}]}\n',
+            b'data: [DONE]\n',
+        ]
+        meta = {}
+        ttft, tts, total, tokens, chars, content, fp = probe._read_stream(
+            lines, 0.0, meta=meta)
+        self.assertIsNone(ttft)
+        self.assertEqual(chars, 0)
+        self.assertEqual(meta["reasoning_chunks"], 1)
+
     def test_stream_request_keeps_fingerprint(self):
         class FakeResponse:
             headers = {"Content-Type": "text/event-stream"}
@@ -300,10 +416,6 @@ class ReadStreamTest(unittest.TestCase):
         self.assertEqual(tokens, 4)
         self.assertEqual(msg, "")
         error.close()
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 def ok_entry():
@@ -528,10 +640,6 @@ class AnomaliesTest(unittest.TestCase):
         self.assertEqual(found[0]["to"], "b")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class GuardTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -635,10 +743,6 @@ class GuardTest(unittest.TestCase):
             self.assertLessEqual(value, 3.0 + 1.2 + 1e-9)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def ok_entry(**kw):
     base = {"ts": "2026-01-01 00:00", "status": "OK", "ttft": 1.0,
             "total_time": 1.0, "tokens": 3}
@@ -670,6 +774,43 @@ class AlertsTest(unittest.TestCase):
             alerts.notify_anomalies(data)
             alerts.notify_anomalies(data)
         self.assertEqual(notify.call_count, 1)
+
+    def test_notify_changes_batches_everything_into_one_toast(self):
+        data = {"m": [
+            ok_entry(ttft=1.0), ok_entry(ttft=1.0),
+            ok_entry(ttft=1.0), ok_entry(ttft=5.0),
+        ]}
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts.notify_changes(["deepseek-v4.1-flash"], data)
+        self.assertEqual(notify.call_count, 1)
+        body = notify.call_args.args[1]
+        self.assertIn("+ deepseek-v4.1-flash", body)
+        self.assertIn("TTFT", body)
+
+    def test_new_models_are_not_repeated(self):
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts.notify_new_models(["a"])
+            alerts.notify_new_models(["a"])
+        self.assertEqual(notify.call_count, 1)
+
+    def test_dedup_marked_only_after_shown(self):
+        with mock.patch.object(alerts, "desktop_notify",
+                               return_value=False) as notify:
+            self.assertFalse(alerts.notify_new_models(["a"]))
+            self.assertFalse(alerts.notify_new_models(["a"]))
+        self.assertEqual(notify.call_count, 2)
+        with mock.patch.object(alerts, "desktop_notify",
+                               return_value=True) as notify:
+            self.assertTrue(alerts.notify_new_models(["a"]))
+            self.assertFalse(alerts.notify_new_models(["a"]))
+        self.assertEqual(notify.call_count, 1)
+
+    def test_digest_is_clipped(self):
+        with mock.patch.object(alerts, "desktop_notify") as notify:
+            alerts._digest("t", [f"строка {n}" for n in range(20)])
+        body = notify.call_args.args[1]
+        self.assertLessEqual(len(body.splitlines()), alerts.MAX_DIGEST_LINES)
+        self.assertIn("и ещё", body)
 
     def test_webhook_formats_have_text(self):
         data = {"m": [ok_entry()]}
@@ -768,10 +909,24 @@ class DesktopNotifyTest(unittest.TestCase):
                                   return_value=False), \
                 mock.patch.object(alerts, "_run_capture",
                                   return_value=(True, "RB_TUI_TOAST=DELIVERED")) as run:
-            alerts._notify_windows("Заголовок", "Текст", "normal")
+            alerts._notify_windows_report("Заголовок", "Текст", "normal")
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["RB_TUI_NOTIFY_TITLE"], "Заголовок")
         self.assertEqual(env["RB_TUI_NOTIFY_MESSAGE"], "Текст")
+        self.assertEqual(env["RB_TUI_NOTIFY_AUDIO"],
+                         '<audio silent="true"/>')
+
+    def test_windows_sound_is_opt_in(self):
+        with mock.patch.dict(alerts.os.environ, {"RB_TUI_NOTIFY_SOUND": "1"},
+                             clear=False), \
+                mock.patch.object(alerts.shutil, "which", return_value="powershell"), \
+                mock.patch.object(alerts, "windows_notifications_disabled",
+                                  return_value=False), \
+                mock.patch.object(alerts, "_run_capture",
+                                  return_value=(True, "RB_TUI_TOAST=DELIVERED")) as run:
+            alerts._notify_windows_report("Заголовок", "Текст", "normal")
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["RB_TUI_NOTIFY_AUDIO"], "")
 
     def test_windows_reports_delivered(self):
         with mock.patch.object(alerts.shutil, "which", return_value="powershell"), \

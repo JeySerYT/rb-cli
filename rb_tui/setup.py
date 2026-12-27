@@ -12,7 +12,7 @@ except ImportError:  # Python 3.10
     except ImportError:
         tomllib = None
 
-from rb_tui import agents, catalog, paths, utils
+from rb_tui import agents, api, catalog, paths, utils
 from rb_tui.utils import atomic_write, g, r, y, dim, bold
 
 KEY_ENVS = (
@@ -20,9 +20,16 @@ KEY_ENVS = (
     "IISHKO_API_KEY",
     "REFORMBOSS_DIRECT_API_KEY",
 )
-DEFAULT_BASE = "https://api.reformboss.com/v1"
-# Предпочтительный порядок основной модели: сначала разумные дефолты шлюза.
-PRIMARY_PREFS = ("deepseek-v4-1-flash", "deepseek-v4-flash", "deepseek-v4-pro")
+# Предпочтительный порядок основной модели без статуса: сначала разумные
+# дефолты шлюза. С живым статусом модель выбирает `rb_tui.picker` по uptime,
+# скорости и классу, а этот список остаётся запасным вариантом.
+PRIMARY_PREFS = (
+    "deepseek-v4.1-flash-1017",
+    "deepseek-v4.1-flash",
+    "deepseek-v4-1-flash",
+    "deepseek-v4-flash",
+    "deepseek-v4-pro",
+)
 # V2-пакет провайдера живёт рядом с рендером, чтобы не дублировать строку.
 OPENCODE_PACKAGE = agents.OPENCODE_PACKAGE
 
@@ -32,8 +39,7 @@ def resolve_key(explicit=None, env=None, settings=None):
     if explicit and explicit.strip():
         return explicit.strip(), "--key"
     if settings:
-        from rb_tui.api import api_key
-        found = api_key(settings)
+        found = api.api_key(settings)
         if found:
             return found, "конфиг OpenCode"
     env = os.environ if env is None else env
@@ -53,16 +59,28 @@ def resolve_base(explicit=None, settings=None, env=None):
         (explicit or "").strip()
         or (settings or {}).get("baseURL")
         or (env.get("REFORMBOSS_API_BASE_URL") or "").strip()
-        or DEFAULT_BASE
+        or api.DEFAULT_BASE
     )
     return base.rstrip("/")
 
 
-def primary_model(models):
-    """Идентификатор основной модели: по возможностям, затем по названию."""
+def primary_model(models, report=None):
+    """Идентификатор основной модели: по статусу, затем по названию.
+
+    С живым отчётом статуса выбор делает `rb_tui.picker`: DeepSeek в
+    приоритете, но мёртвые модели и записи с запретом пробы отбрасываются.
+    Без отчёта остаётся старый порядок предпочтений, чтобы `setup` и экспорт
+    не зависели от сети.
+    """
     ids = [m["id"] if isinstance(m, dict) else str(m) for m in models or []]
     if not ids:
         return None
+    if report is not None and getattr(report, "ok", False):
+        from rb_tui import picker
+
+        chosen, _small = picker.choose(ids, report)
+        if chosen:
+            return chosen
     for wanted in PRIMARY_PREFS:
         if wanted in ids:
             return wanted
@@ -256,8 +274,13 @@ def _container_key(members):
     return None
 
 
-def _fix_model_refs(text, live, primary):
-    """Переписать model/small_model, если они указывают на пропавшую модель."""
+def _fix_model_refs(text, live, primary, small=None, force=False):
+    """Переписать model/small_model, если они указывают на пропавшую модель.
+
+    `force=True` ставит выбранные модели даже поверх живых: так работает
+    автоматический выбор лучшей модели. Чужого провайдера не трогаем.
+    """
+    targets = {"model": primary, "small_model": small or primary}
     for key in ("model", "small_model"):
         scan = scan_jsonc(text)
         if not scan:
@@ -280,9 +303,14 @@ def _fix_model_refs(text, live, primary):
                 continue
         else:
             model_id = value
-        if model_id in live:
+        target = targets.get(key) or primary
+        if not target:
             continue
-        fixed = "reformboss/" + primary if "/" in value else primary
+        if not force and model_id in live:
+            continue
+        if model_id == target:
+            continue
+        fixed = "reformboss/" + target if "/" in value else target
         text = text[:start] + json.dumps(fixed) + text[end:]
     return text
 
@@ -679,6 +707,9 @@ def run(key=None, base_url=None, agents=None, dry_run=False,
     if models is None:
         say(r(f"  ключ не принят: {err}"))
         return lines, 1
+    if not models:
+        say(r("  каталог пуст: шлюз вернул 0 моделей"))
+        return lines, 1
     say(g(f"  ключ рабочий, каталог: {len(models)} моделей"))
     say()
 
@@ -730,16 +761,18 @@ def doctor(settings=None, env=None, home=None, out=None):
 
     base = resolve_base(None, settings, env)
     say(f"  ..  шлюз: {base}")
+    live = set()
     if resolved:
         models, _owned, err, _meta, _details = catalog.fetch("api", base, resolved)
         if models is None:
             say(f"  {r('!!')}  каталог: {err}")
             problems += 1
+        elif not models:
+            say(f"  {r('!!')}  каталог пуст: шлюз вернул 0 моделей")
+            problems += 1
         else:
             say(f"  {g('OK')}  каталог: {len(models)} моделей")
             live = set(models)
-    else:
-        live = set()
 
     stored = utils.load_stored_key()
     say(f"  {'OK' if stored else '..'}  сохранённый ключ: "

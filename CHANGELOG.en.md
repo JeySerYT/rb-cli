@@ -3,7 +3,54 @@
 All notable changes to rb-tui. The format is based on [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
 
-## [Unreleased]
+## [0.8.3] - 2026-12-23
+
+### Added
+
+- Probes now catch "weird" model answers: reasoning-only replies (the model
+  thinks and then stops without saying anything) and empty `content` now
+  produce status `NO` with the reason "reasoning only, no answer" or "empty
+  answer". Upstream errors (`upstream_model_unavailable`,
+  `upstream_unavailable`, `do_request_failed`) are logged to `agent.log` as
+  "weird answers", and if the status page lists the model as up the line notes
+  the contradiction.
+
+### Fixed
+
+- The catalog is reachable again: Cloudflare blocks requests with the default
+  `Python-urllib/3.12` User-Agent using error code 1010 (HTTP 403). API calls,
+  probes and webhooks now identify as `rb-tui/<version>`.
+- `rb-tui doctor` no longer crashes with `UnboundLocalError: live` when the API
+  catalog request fails; it prints the error and exits with code 1.
+
+## [0.8.2] - 2026-12-12
+
+### Fixed
+
+- Notifications no longer rattle in a burst. Previously every event in a cycle
+  (each new model, each dead model, each anomaly) was shown as a separate toast,
+  and Windows played a sound for each one. Now a whole `sync` cycle collapses
+  into a single toast: new models first, then dead models, then anomalies.
+  `notify_changes` replaces the three previous calls.
+- Toast sound is off by default (`<audio silent="true"/>`). Set
+  `RB_TUI_NOTIFY_SOUND=1` to bring it back.
+- New models are never re-announced: the `new:<id>` dedup key lives for 7 days,
+  so `--sync` on a catalog with no additions no longer repeats a toast every
+  five minutes.
+- Toast bodies are clipped to 8 lines, with the rest folded into a "... and N
+  more" line, because Windows does not show bodies taller than the screen.
+- Autostart now runs the installed `rb-tui` instead of a Python interpreter
+  path. The old `agent.vbs` pointed at a `uv` Python that no longer exists, and
+  the agent had been silently dead since December 4.
+- `rb-tui agent status` reports `agent.log` freshness: if the last cycle was
+  more than 30 minutes ago it says the agent is silent and suggests a reinstall.
+- `update` no longer hangs on endless `ping` retries. The old `.cmd` looped
+  `move` over a locked exe up to 30 times without noticing the background agent
+  was holding it; agents running `rb-tui agent run` are now stopped before the
+  replace, and after 10 attempts the script writes an error to
+  `%TEMP%\rb-tui-update.log` and exits.
+
+## [0.8.1] - 2026-12-12
 
 ### Added
 
@@ -14,10 +61,55 @@ and versions follow [Semantic Versioning](https://semver.org/lang/ru/).
   deployment, and the tests run without network (`npm test`).
 - `RB_TUI_TELEMETRY_ENDPOINT` overrides the send address for a single run, so a
   custom relay can be tested before it becomes the default endpoint.
+- Gateway status from `https://reformboss.com/status`: the agent refreshes it
+  every 10 minutes on clock boundaries (19:10, 19:20, …), and the cache lives in
+  `status.json`. Data comes from `/api/status.json` (model state, 1h and 24h
+  uptime, latency) and `/api/usage.json` (tokens per second and request volume),
+  with HTML parsing kept as a fallback. `probe_forbidden` means the probe is
+  forbidden, not that the model is down. `sync` hides models that have been down
+  for more than 6 hours (`REFORMBOSS_STATUS_HIDE_AFTER_HOURS`), skips new models
+  that are down, restores models that recovered, and changes nothing when the
+  page did not answer. `RB_TUI_STATUS=0` disables polling, `RB_TUI_STATUS_URL`
+  overrides the address.
+- Automatic model selection: `rb_tui.picker` ranks the catalog by family
+  (DeepSeek first), class, uptime, latency, and tokens per second. `sync` and
+  the agent set `model` and `small_model` to the best healthy model; `down` and
+  `probe_forbidden` entries are never chosen. `REFORMBOSS_AUTO_MODEL=0` disables
+  selection, while `REFORMBOSS_MODEL` and `REFORMBOSS_SMALL_MODEL` pin a model.
+- `rb-tui models`: a catalog table with status, uptime, speed, latency, and the
+  selection score; `--json` for machine output, `--all` shows down models, and
+  `--limit N` sets the list length.
+- `rb-tui report` and `rb-tui agent status` print the gateway status line,
+  including overall speed and success rate.
 - A Rust core in `rust/rb-tui`: `version`, `config check`, `config settings` and
   `config normalize-names`. Config and cache paths, JSONC parsing, atomic
   writes, backups and settings are ported. Tests compare `pretty_name` and
   config edits with the Python behaviour; Python remains the reference for now.
+
+### Fixed
+
+- `deepseek-v4-1-flash` now renders as `DeepSeek V4.1 Flash`: a single digit
+  after the version continues the dot, while sizes such as `glm-4-9b` stay
+  `GLM 4 9B`.
+- `sync` repoints `model` and `small_model` when they point to a model that
+  disappeared from the catalog or is down according to status; with a live
+  report the refs are rewritten to the selected model even when the old one
+  still works. Other providers (`other/model`) are untouched.
+- `config check` reports when `model` or `small_model` point outside
+  `reformboss.models` or outside the latest catalog.
+- `sync` does not add models that recently failed and comments out new models
+  that failed a probe. `SKIP`/`THROTTLE` are not verdicts: they are key rate
+  limits, not dead models.
+- A new OpenCode config is written in V2 format right away: `providers` plus the
+  `@opencode/ai/providers/openai-compatible` package. An existing legacy
+  `provider` is not rewritten without asking, but updating a V2 provider adds
+  `package` and `name` when they are missing.
+
+### Changed
+
+- The fallback primary order without status is updated for the current catalog:
+  `deepseek-v4.1-flash-1017`, `deepseek-v4.1-flash`, the legacy
+  `deepseek-v4-1-flash` and `deepseek-v4-flash`, then `deepseek-v4-pro`.
 
 ## [0.8.0] - 2026-12-05
 

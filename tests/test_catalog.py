@@ -157,10 +157,6 @@ class UnknownSourceTest(unittest.TestCase):
         self.assertIn("неизвестный источник", err)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def write(path, payload):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
@@ -336,10 +332,6 @@ class NoSecretsTest(unittest.TestCase):
                 ide.load_catalog(env={}, home=tmp)
             paths = [str(call.args[0]) for call in opened.call_args_list]
             self.assertFalse(any("device.json" in p for p in paths))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 DETAILS = [
@@ -531,10 +523,6 @@ class WriteTest(unittest.TestCase):
         self.assertIn("# === codex", text)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SyncTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -579,6 +567,19 @@ class SyncTest(unittest.TestCase):
         kwargs = sync.apply_edits.call_args.kwargs
         self.assertEqual(kwargs["adds"], ["new"])
 
+    def test_skipped_known_dead_is_not_active_for_refs(self):
+        with open(utils.CONFIG, "w", encoding="utf-8") as f:
+            f.write(
+                '{"provider": {"reformboss": {"models": '
+                '{"dead": {}, "alive": {}}}}, "model": "reformboss/dead"}'
+            )
+        selected = mock.Mock(side_effect=[("dead", "dead"), ("alive", "alive")])
+        with mock.patch.object(sync, "known_dead", return_value=["dead"]), \
+                mock.patch.object(sync, "choose_refs", selected):
+            sync.auto_sync(["dead"], [], ["dead", "alive"])
+        self.assertEqual(len(selected.call_args_list), 2)
+        self.assertEqual(selected.call_args_list[1].args[0], ["alive"])
+
     def test_stale_model_ref_is_fixed_on_quiet_sync(self):
         with open(utils.CONFIG, "w", encoding="utf-8") as f:
             f.write(
@@ -589,7 +590,7 @@ class SyncTest(unittest.TestCase):
         sync.apply_edits.assert_called_once()
         kwargs = sync.apply_edits.call_args.kwargs
         self.assertEqual(kwargs["adds"], [])
-        self.assertEqual(kwargs["refs"], (["live-model"], "live-model"))
+        self.assertEqual(kwargs["refs"], (["live-model"], "live-model", "live-model"))
 
     def test_hide_failed_comments_only_new_hard_failures(self):
         results = [
@@ -659,6 +660,22 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(name, os.path.basename(backup))
         with open(config_path, encoding="utf-8") as f:
             self.assertIn("reformboss", f.read())
+
+    def test_rollback_skips_unreadable_backup(self):
+        config_path = os.path.join(self.tmp.name, "opencode.json")
+        good = config_path + ".bak-20260101-000000"
+        bad = config_path + ".bak-20260102-000000"
+        with open(good, "w", encoding="utf-8") as f:
+            f.write('{"providers": {"reformboss": {}}}')
+        with open(bad, "wb") as f:
+            f.write(b"\xff\xfe\x00")
+        with open(config_path, "w", encoding="utf-8") as f:
+            f.write("{broken")
+        with mock.patch.object(utils, "CONFIG", config_path), \
+                mock.patch.object(sync, "backup_config", return_value="bak"):
+            ok, name = sync.auto_rollback()
+        self.assertTrue(ok)
+        self.assertEqual(name, os.path.basename(good))
 
     def test_rollback_without_backups(self):
         with mock.patch.object(utils, "CONFIG", os.path.join(self.tmp.name, "none.json")):

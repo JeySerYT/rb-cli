@@ -1,10 +1,13 @@
 import json
+import re
 import time
 import urllib.error
 import urllib.request
 
-from rb_tui import guard
+from rb_tui import __version__, guard
 from rb_tui.utils import check_url
+
+USER_AGENT = f"rb-tui/{__version__}"
 
 
 def _stderr_isatty():
@@ -63,6 +66,28 @@ class ProbeThrottled(Exception):
         self.results = results or []
 
 
+# Ответы, которые формально прошли по протоколу, но для пользователя пусты.
+REASONING_ONLY_MSG = "только reasoning, ответа нет"
+EMPTY_ANSWER_MSG = "пустой ответ"
+# Ошибки апстрима: модель числится живой на странице статуса, но шлюз
+# говорит, что провайдер недоступен. Это тоже «странный» ответ.
+UPSTREAM_DOWN_WORDS = (
+    "upstream_model_unavailable",
+    "upstream_unavailable",
+    "do_request_failed",
+)
+
+
+def weird_reason(status, msg=""):
+    """Почему ответ модели странный, или пустая строка."""
+    if status == "NO" and msg in (REASONING_ONLY_MSG, EMPTY_ANSWER_MSG):
+        return msg
+    low = (msg or "").lower()
+    if status == "ERR" and any(w in low for w in UPSTREAM_DOWN_WORDS):
+        return f"ошибка апстрима: {msg}"
+    return ""
+
+
 def is_throttle_error(msg):
     low = (msg or "").lower()
     return any(w in low for w in THROTTLE_WORDS)
@@ -82,7 +107,9 @@ def probe_with_metrics(base, key, model, retries=1):
     модели: пробуем её RATE_ATTEMPTS раз, а если не отпустило, возвращаем
     SKIP, чтобы прогон проверил остальные модели.
     """
-    retry_words = ("502", "503", "504", "timeout", "timed out", "overload", "busy")
+    retry_words = ("502", "503", "504", "timeout", "timed out", "overload",
+                   "busy", "connection reset", "connection refused",
+                   "connection aborted", "remote end closed")
     attempt = 0
     rate_tries = 0
     while True:
@@ -101,7 +128,10 @@ def probe_with_metrics(base, key, model, retries=1):
             _telemetry_probe(model, "SKIP", ttft, tot, tokens)
             return "SKIP", None, None, tot, 0, "", msg
         low = msg.lower()
-        retryable = status == "ERR" and any(w in low for w in retry_words)
+        # Сетевые сбои приходят как NO (URLError, timeout) или ERR (5xx):
+        # и то, и другое временное и стоит повторить. Пустой ответ модели
+        # сюда не попадает: его текст не содержит слов повтора.
+        retryable = status in ("ERR", "NO") and any(w in low for w in retry_words)
         if retryable and attempt < retries:
             attempt += 1
             time.sleep(2.0 * attempt)
@@ -193,7 +223,11 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         if include_usage:
             payload["stream_options"] = {"include_usage": True}
     body = json.dumps(payload).encode()
-    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    headers = {
+        "Authorization": "Bearer " + key,
+        "Content-Type": "application/json",
+        "User-Agent": USER_AGENT,
+    }
     url = check_url(base.rstrip("/") + "/chat/completions")
     req = urllib.request.Request(url, data=body, headers=headers)
 
@@ -204,8 +238,13 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             ctype = resp.headers.get("Content-Type", "")
             if "text/event-stream" in ctype:
-                ttft, tts, total, tokens, chars, content, fp = _read_stream(resp, start)
+                meta = {}
+                ttft, tts, total, tokens, chars, content, fp = _read_stream(
+                    resp, start, meta=meta)
                 if ttft is None:
+                    if meta.get("reasoning_chunks"):
+                        return _result("NO", total=total,
+                                       msg=REASONING_ONLY_MSG)
                     return _result("NO", total=total, msg="пустой стрим")
                 return _result(
                     "OK", ttft=ttft, tts=tts, total=total, tokens=tokens,
@@ -219,11 +258,18 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
             return _result("NO", total=total, msg="ответ без choices")
         message = (j.get("choices") or [{}])[0].get("message") or {}
         content = message.get("content") or ""
+        reasoning = (message.get("reasoning_content")
+                     or message.get("reasoning") or "")
         tokens = 0
         if "usage" in j:
             usage = j["usage"] or {}
             tokens = usage.get("completion_tokens") or usage.get("total_tokens", 0)
         fp = j.get("system_fingerprint", "")
+        if not content.strip():
+            # Пустой content при непустом reasoning – модель «подумала» и
+            # остановилась, ничего не ответив. Это не рабочий ответ.
+            msg = REASONING_ONLY_MSG if reasoning else EMPTY_ANSWER_MSG
+            return _result("NO", total=total, tokens=tokens, fp=fp, msg=msg)
         # без стрима TTFT измерить нельзя – показываем полное время
         return _result(
             "OK", ttft=total, total=total, tokens=tokens, chars=len(content),
@@ -233,9 +279,17 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         total = round(time.monotonic() - start, 3)
         try:
             j = json.loads(e.read())
-            err = j.get("error", {})
-            msg = err.get("code") or err.get("type") or err.get("message") or f"HTTP {e.code}"
         except Exception:
+            j = None
+        err = j.get("error") if isinstance(j, dict) else None
+        if isinstance(err, dict):
+            msg = (err.get("code") or err.get("type")
+                   or err.get("message") or f"HTTP {e.code}")
+        elif isinstance(err, str) and err.strip():
+            msg = err.strip()
+        elif isinstance(j, dict) and isinstance(j.get("message"), str):
+            msg = j["message"]
+        else:
             msg = f"HTTP {e.code}"
         msg = str(msg)[:80]
         if stream and include_usage and e.code in (400, 422) \
@@ -245,7 +299,10 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
                 base, key, model, prompt, max_tokens=max_tokens,
                 stream=True, timeout=timeout, include_usage=False,
             )
-        if stream and e.code in (400, 404, 422) and "stream" in msg.lower():
+        # Слово stream именно отдельное: «upstream_model_unavailable» - это
+        # не жалоба провайдера на стриминг, и повторять запрос без него нельзя.
+        if stream and e.code in (400, 404, 422) \
+                and re.search(r"\bstream(?:ing)?\b", msg.lower()):
             # провайдер не умеет стриминг – повторяем обычным запросом
             return stream_request(
                 base, key, model, prompt, max_tokens=max_tokens,
@@ -256,7 +313,9 @@ def stream_request(base, key, model, prompt, max_tokens=200, stream=True,
         return _result("ERR", total=total, msg=msg)
     except Exception as e:
         total = round(time.monotonic() - start, 3)
-        return _result("NO", total=total, msg=type(e).__name__)
+        detail = str(e).strip()
+        msg = f"{type(e).__name__}: {detail}" if detail else type(e).__name__
+        return _result("NO", total=total, msg=msg[:120])
 
 
 def _result(status, ttft=None, tts=None, total=None, tokens=0, chars=0,
@@ -289,11 +348,13 @@ def effective_tps(r):
     return round(r["tokens"] / window, 1)
 
 
-def _read_stream(resp, start):
+def _read_stream(resp, start, meta=None):
     """Разобрать SSE-поток. Возвращает (ttft, tts, total, tokens, chars, text, fp).
 
     tokens – число контент-чанков: оценка именно сгенерированных токенов,
     без токенов промпта (usage в стриме обычно отсутствует).
+    В `meta`, если передан словарь, кладётся число reasoning-чанков: по нему
+    отличаем «модель только думала» от пустого стрима.
     """
     first = None
     second = None
@@ -301,6 +362,7 @@ def _read_stream(resp, start):
     usage_tokens = 0
     parts = []
     fp = ""
+    reasoning_chunks = 0
 
     for raw in resp:
         line = raw.decode("utf-8", "replace").strip()
@@ -327,6 +389,9 @@ def _read_stream(resp, start):
 
         for choice in event.get("choices") or []:
             delta = choice.get("delta") or {}
+            thought = delta.get("reasoning_content") or delta.get("reasoning")
+            if isinstance(thought, str) and thought:
+                reasoning_chunks += 1
             text = delta.get("content")
             if not text:
                 continue
@@ -339,6 +404,8 @@ def _read_stream(resp, start):
 
     total = round(time.monotonic() - start, 3)
     content = "".join(parts)
+    if meta is not None:
+        meta["reasoning_chunks"] = reasoning_chunks
     # usage точнее числа чанков: один чанк может содержать несколько токенов.
     return first, second, total, usage_tokens or chunks, len(content), content, fp
 

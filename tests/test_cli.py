@@ -3,8 +3,8 @@ from rb_tui import agent
 from rb_tui import cli, utils
 from rb_tui import schedule
 from rb_tui import settings, telemetry
-from rb_tui import setup, utils
-from rb_tui import uninstall, utils
+from rb_tui import setup
+from rb_tui import uninstall
 from unittest import mock
 import argparse
 import io
@@ -216,6 +216,10 @@ class ValidateArgsTest(unittest.TestCase):
                     mock.patch("sys.stderr", io.StringIO()):
                 cli._validate_args(cli._build_parser(), args)
 
+        check("stats", "top", "abc")
+        check("stats", "search")
+        check("stats", "history")
+        check("stats", "filter")
         check("stats", "--sort", "tps")
         check("agent", "--lines", "5")
         check("agent", "status", "5")
@@ -393,10 +397,6 @@ class ExportCommandTest(unittest.TestCase):
             self.run_cli("--source", "ide", "--ide-cache", missing,
                          "--catalog-json")
         self.assertEqual(ctx.exception.code, 1)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 DETAILS = [
@@ -692,6 +692,15 @@ class RunAndDoctorTest(unittest.TestCase):
                                      env={}, home=self.tmp.name)
         self.assertEqual(code, 1)
 
+    def test_run_empty_catalog_fails(self):
+        with mock.patch.object(setup.catalog, "fetch",
+                               return_value=([], {}, None, {"source": "api"}, [])):
+            out = io.StringIO()
+            lines, code = setup.run(key="k", agents=["opencode"], out=out,
+                                    env={}, home=self.tmp.name)
+        self.assertEqual(code, 1)
+        self.assertIn("каталог пуст", "\n".join(lines))
+
     def test_run_saves_key(self):
         with mock.patch.object(setup.paths, "discover_config",
                                return_value=self.config):
@@ -715,6 +724,26 @@ class RunAndDoctorTest(unittest.TestCase):
                                 out=out, env={}, home=self.tmp.name)
         self.assertEqual(code, 0, out.getvalue())
 
+    def test_doctor_catalog_error_does_not_crash(self):
+        with open(self.config, "w", encoding="utf-8") as f:
+            json.dump({
+                "provider": {"reformboss": {
+                    "settings": {"baseURL": "https://x/v1", "apiKey": "k"},
+                    "models": {"deepseek-v4-pro": {}},
+                }},
+                "model": "reformboss/deepseek-v4-pro",
+            }, f)
+        with mock.patch.object(setup.paths, "discover_config", return_value=self.config), \
+                mock.patch("rb_tui.setup.shutil.which", return_value=None), \
+                mock.patch.object(setup.catalog, "fetch",
+                                  return_value=(None, None, "HTTP 403",
+                                                None, None)):
+            out = io.StringIO()
+            code = setup.doctor(settings={"apiKey": "k", "baseURL": "https://x/v1"},
+                                out=out, env={}, home=self.tmp.name)
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 403", out.getvalue())
+
     def test_doctor_flags_stale_model(self):
         with open(self.config, "w", encoding="utf-8") as f:
             json.dump({
@@ -731,10 +760,6 @@ class RunAndDoctorTest(unittest.TestCase):
                                 out=out, env={}, home=self.tmp.name)
         self.assertEqual(code, 1)
         self.assertIn("gone", out.getvalue())
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class CacheTargetsTest(unittest.TestCase):
@@ -857,10 +882,6 @@ class RunTest(unittest.TestCase):
         self.assertIn("ничего не удалено", out.getvalue())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class AgentCommandTest(unittest.TestCase):
     def test_frozen_build_uses_its_own_binary(self):
         with mock.patch.object(schedule.sys, "frozen", True, create=True), \
@@ -871,12 +892,23 @@ class AgentCommandTest(unittest.TestCase):
                                    "--probe-budget", "1"])
 
     def test_python_fallback_runs_module(self):
-        with mock.patch.object(schedule.shutil, "which", return_value=None), \
+        with mock.patch.object(schedule, "installed_binary", return_value=None), \
+                mock.patch.object(schedule.shutil, "which", return_value=None), \
                 mock.patch.object(schedule.sys, "frozen", False, create=True):
             cmd = schedule.agent_command(600, 2)
         self.assertEqual(cmd[1:3], ["-m", "rb_tui"])
         self.assertEqual(cmd[3:], ["agent", "run", "--every", "600",
                                    "--probe-budget", "2"])
+
+    def test_installed_binary_is_preferred_over_interpreter(self):
+        with mock.patch.object(
+                schedule, "installed_binary",
+                return_value=r"C:\Users\me\AppData\Local\rb-tui\bin\rb-tui.exe"), \
+                mock.patch.object(schedule.sys, "frozen", False, create=True):
+            cmd = schedule.agent_command(300, 1)
+        self.assertEqual(cmd[0], r"C:\Users\me\AppData\Local\rb-tui\bin\rb-tui.exe")
+        self.assertEqual(cmd[1:], ["agent", "run", "--every", "300",
+                                   "--probe-budget", "1"])
 
     def test_human_every(self):
         self.assertEqual(schedule.human_every(300), "5 мин")
@@ -923,12 +955,40 @@ class WindowsTaskTest(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIn("wscript.exe", msg)
 
+    def test_status_shows_stale_agent_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = os.path.join(tmp, "agent.log")
+            with open(log, "w", encoding="utf-8") as f:
+                f.write("старый цикл\n")
+            os.utime(log, (1000000000, 1000000000))
+            with mock.patch.object(schedule, "AGENT_LOG", log), \
+                    mock.patch.object(schedule, "_registry_get",
+                                      return_value="wscript.exe agent.vbs"):
+                ok, msg = schedule.status(system="win32")
+        self.assertTrue(ok)
+        self.assertIn("молчит", msg)
+
     def test_uninstall_removes_run_key(self):
         with mock.patch.object(schedule, "_registry_delete", return_value=True), \
-                mock.patch.object(schedule.os, "remove"):
+                mock.patch.object(schedule.os, "remove"), \
+                mock.patch.object(schedule, "_stop_windows_agent") as stop:
             ok, msg = schedule.uninstall(system="win32")
         self.assertTrue(ok)
         self.assertIn("удалён", msg)
+        stop.assert_called_once()
+
+    def test_stop_windows_agent_kills_only_other_pids(self):
+        with mock.patch.object(schedule.shutil, "which",
+                               return_value="powershell"), \
+                mock.patch.object(schedule, "_run",
+                                  return_value=(True, "101\n202\nabc\n")) as run, \
+                mock.patch.object(schedule.subprocess, "run") as kill, \
+                mock.patch.object(schedule.os, "getpid", return_value=202):
+            schedule._stop_windows_agent()
+        run.assert_called_once()
+        kill.assert_called_once()
+        self.assertEqual(kill.call_args.args[0],
+                         ["taskkill", "/f", "/pid", "101"])
 
 
 class SystemdTest(unittest.TestCase):
@@ -968,10 +1028,6 @@ class LaunchdTest(unittest.TestCase):
         text = schedule.launchd_plist_text(["/tmp/a&b"])
         self.assertIn("/tmp/a&amp;b", text)
         self.assertNotIn("/tmp/a&b", text)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class OneCycleTest(unittest.TestCase):
@@ -1066,9 +1122,32 @@ class ProbeSummaryTest(unittest.TestCase):
         self.assertIn("b=ERR", text)
         self.assertIn("no_channel_for_model", text)
 
+    def test_probe_summary_says_no_reasoning(self):
+        from rb_tui import probe
+        results = [("m", "NO", None, None, 1.2, 0, "",
+                    probe.REASONING_ONLY_MSG)]
+        text = agent._probe_summary(results)
+        self.assertIn("m=NO", text)
+        self.assertIn("только reasoning", text)
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_weird_notes_marks_status_contradiction(self):
+        from rb_tui import status_page
+        report = status_page.StatusReport(
+            ok=True,
+            models={"m": status_page.ModelStatus(
+                model="m", state="up", uptime=99.0)},
+        )
+        results = [("m", "ERR", 0.1, None, 0.1, 0, "",
+                    "upstream_model_unavailable")]
+        notes = agent.weird_notes(results, report)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("upstream_model_unavailable", notes[0])
+        self.assertIn("статус пишет, что жива", notes[0])
+
+    def test_weird_notes_skips_ordinary_errors(self):
+        results = [("m", "ERR", 0.1, None, 0.1, 0, "",
+                    "no_channel_for_model")]
+        self.assertEqual(agent.weird_notes(results, None), [])
 
 
 class PrettyVersionTest(unittest.TestCase):
