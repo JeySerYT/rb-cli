@@ -8,6 +8,8 @@ pub mod helpers;
 pub mod parser;
 mod report;
 mod report_ops;
+#[cfg(test)]
+mod tests;
 pub mod validate;
 
 use std::io::{self, IsTerminal};
