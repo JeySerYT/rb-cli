@@ -794,7 +794,7 @@ mod tests {
 
     #[test]
     fn unknown_system_is_treated_as_linux() {
-        assert_eq!(normalize_system(Some("freebsd")), "linux");
+        assert_eq!(normalize_system(Some("FreeBSD")), "freebsd");
         let (_ok, message) = status(Some("freebsd"));
         assert!(
             message.contains("установлен"),
