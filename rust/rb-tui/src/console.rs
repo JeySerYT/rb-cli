@@ -10,8 +10,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::textfit;
 
 /// `ENABLE_VIRTUAL_TERMINAL_PROCESSING` для `SetConsoleMode`.
+#[cfg(windows)]
 const VT_FLAG: u32 = 0x0004;
 /// STD_OUTPUT_HANDLE и STD_ERROR_HANDLE в виде `u32` (DWORD).
+#[cfg(windows)]
 const STD_HANDLES: [u32; 2] = [(-11i32) as u32, (-12i32) as u32];
 
 static ANSI_OK: AtomicBool = AtomicBool::new(false);
